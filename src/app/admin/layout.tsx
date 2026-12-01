@@ -11,6 +11,7 @@ import { isLocalMode, disableLocalMode, clearLocalUser } from "@/lib/local";
 const adminNav = [
   { href: "/admin", label: "Overview" },
   { href: "/admin/users", label: "Users" },
+  { href: "/admin/notifications", label: "Notifications" },
   { href: "/admin/programs", label: "Programs" },
   { href: "/admin/courses", label: "Courses" },
   { href: "/admin/quizzes", label: "Quizzes" },
