@@ -31,6 +31,8 @@ export interface Course {
   department: string | null;
   program_id: string | null;
   year?: number | null;
+  /** 1 or 2; null when the course has not been placed in a semester. */
+  semester?: number | null;
   created_by: string | null;
   created_at: string;
   updated_at: string;

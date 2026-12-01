@@ -244,7 +244,7 @@ export default function TestQuizzesPage() {
                       </span>
                       <span className="flex-1 min-w-0">
                         <span className="block text-sm font-bold text-[var(--ink)] truncate">
-                          {course.code} — {course.name}
+                          {course.code ? `${course.code} — ${course.name}` : course.name}
                         </span>
                         <span className="block text-xs text-[var(--ink-muted)]">
                           {quizzes.length} quiz{quizzes.length === 1 ? "" : "es"}

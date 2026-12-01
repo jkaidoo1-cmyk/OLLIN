@@ -31,6 +31,7 @@ interface EditState {
   desc: string;
   programId: string;
   year: number | "";
+  semester: number | "";
 }
 
 export default function AdminCoursesPage() {
@@ -53,6 +54,10 @@ export default function AdminCoursesPage() {
   const [formProgramId, setFormProgramId] = useState("");
   const [formDesc, setFormDesc] = useState("");
   const [formYear, setFormYear] = useState<number | "">("");
+  const [formSemester, setFormSemester] = useState<number | "">("");
+  // Which semester's courses the list shows. The catalogue holds both, and a
+  // programme's semester 2 has its own courses.
+  const [semesterFilter, setSemesterFilter] = useState<"all" | 1 | 2>("all");
   const [formError, setFormError] = useState("");
   const [loadError, setLoadError] = useState("");
 
@@ -208,6 +213,7 @@ export default function AdminCoursesPage() {
       description: formDesc || null,
       program_id: formProgramId || null,
       year: formYear || null,
+      semester: formSemester || null,
       created_by: null,
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
@@ -220,6 +226,7 @@ export default function AdminCoursesPage() {
     setFormDesc("");
     setFormProgramId("");
     setFormYear("");
+    setFormSemester("");
     setShowForm(false);
   };
 
@@ -249,6 +256,7 @@ export default function AdminCoursesPage() {
       description: editing.desc || null,
       program_id: editing.programId || null,
       year: editing.year || null,
+      semester: editing.semester || null,
       updated_at: new Date().toISOString(),
     };
     void persist({ type: "update", course: updated });
@@ -269,9 +277,9 @@ export default function AdminCoursesPage() {
 
   const applyAction = async (action: PendingAction) => {
     if (action.type === "add") {
-      await sendRequest("POST", "/api/courses", { code: action.course.code, name: action.course.name, department: action.course.department, description: action.course.description, program_id: action.course.program_id, year: action.course.year });
+      await sendRequest("POST", "/api/courses", { code: action.course.code, name: action.course.name, department: action.course.department, description: action.course.description, program_id: action.course.program_id, year: action.course.year, semester: action.course.semester ?? null });
     } else if (action.type === "update") {
-      await sendRequest("PATCH", "/api/courses", { id: action.course.id, code: action.course.code, name: action.course.name, department: action.course.department, description: action.course.description, program_id: action.course.program_id, year: action.course.year });
+      await sendRequest("PATCH", "/api/courses", { id: action.course.id, code: action.course.code, name: action.course.name, department: action.course.department, description: action.course.description, program_id: action.course.program_id, year: action.course.year, semester: action.course.semester ?? null });
     } else if (action.type === "delete") {
       await sendRequest("DELETE", `/api/courses?id=${action.courseId}`);
     }
@@ -329,6 +337,10 @@ export default function AdminCoursesPage() {
     return result;
   })();
 
+  const listedCourses = displayCourses.filter(
+    (c) => semesterFilter === "all" || c.semester === semesterFilter
+  );
+
 
 
   return (
@@ -336,7 +348,11 @@ export default function AdminCoursesPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-0 mb-6">
         <div>
           <h1 className="text-xl font-bold text-[#333]">Courses</h1>
-          <p className="text-xs text-[#999] mt-0.5">{courses.length} courses</p>
+          <p className="text-xs text-[#999] mt-0.5">
+            {semesterFilter === "all"
+              ? `${courses.length} courses`
+              : `${listedCourses.length} of ${courses.length} courses`}
+          </p>
         </div>
         <div className="flex items-center gap-2">
           <button
@@ -348,10 +364,36 @@ export default function AdminCoursesPage() {
             <RefreshCw className={`w-3.5 h-3.5 ${refreshSpin.spinning ? "animate-spin" : ""}`} /> Refresh
           </button>
           {ageLabel && <span className="text-[11px] text-[#999] mr-1">{ageLabel}</span>}
-          <button onClick={() => setShowForm(!showForm)} className="btn-primary text-xs flex items-center gap-1.5">
+          <button
+            onClick={() => {
+              if (!showForm && semesterFilter !== "all") setFormSemester(semesterFilter);
+              setShowForm(!showForm);
+            }}
+            className="btn-primary text-xs flex items-center gap-1.5"
+          >
             <Plus className="w-3.5 h-3.5" /> Add course
           </button>
         </div>
+      </div>
+
+      {/* Semester the list is showing: a programme's two semesters have
+          different courses, so the list defaults to both and narrows on tap. */}
+      <div className="inline-flex rounded border border-[#e0e0e0] overflow-hidden mb-4">
+        {(["all", 1, 2] as const).map((option) => (
+          <button
+            key={option}
+            type="button"
+            onClick={() => setSemesterFilter(option)}
+            aria-pressed={semesterFilter === option}
+            className={`text-xs px-3 py-1.5 transition-colors ${
+              semesterFilter === option
+                ? "bg-green-50 text-green-700 font-medium"
+                : "text-[#666] hover:bg-[#f8f8f8]"
+            }`}
+          >
+            {option === "all" ? "All semesters" : `Semester ${option}`}
+          </button>
+        ))}
       </div>
 
       {saveError && (
@@ -408,6 +450,14 @@ export default function AdminCoursesPage() {
                   <option value={2}>Year 2</option>
                   <option value={3}>Year 3</option>
                   <option value={4}>Year 4</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[#666] mb-1">Semester</label>
+                <select value={editing.semester} onChange={(e) => setEditing({ ...editing, semester: e.target.value ? Number(e.target.value) : "" })} className="input-field text-sm">
+                  <option value="">No semester assigned</option>
+                  <option value={1}>Semester 1</option>
+                  <option value={2}>Semester 2</option>
                 </select>
               </div>
               <div>
@@ -470,6 +520,14 @@ export default function AdminCoursesPage() {
                 </select>
               </div>
               <div>
+                <label className="block text-xs font-medium text-[#666] mb-1">Semester</label>
+                <select value={formSemester} onChange={(e) => setFormSemester(e.target.value ? Number(e.target.value) : "")} className="input-field text-sm">
+                  <option value="">No semester assigned</option>
+                  <option value={1}>Semester 1</option>
+                  <option value={2}>Semester 2</option>
+                </select>
+              </div>
+              <div>
                 <label className="block text-xs font-medium text-[#666] mb-1">Description</label>
                 <input type="text" value={formDesc} onChange={(e) => setFormDesc(e.target.value)} placeholder="Brief description of the course" className="input-field text-sm" />
               </div>
@@ -486,15 +544,17 @@ export default function AdminCoursesPage() {
 
       {loading ? (
         <SkeletonList rows={4} rowClass="h-14" />
-      ) : courses.length === 0 ? (
+      ) : listedCourses.length === 0 ? (
         <div className="text-center py-8 text-sm text-[#999]">
           {loadError
             ? "Courses could not be loaded — press Refresh to try again."
-            : "No courses yet. Add one above."}
+            : courses.length === 0
+              ? "No courses yet. Add one above."
+              : "No courses in this semester yet."}
         </div>
       ) : (
         <div className="space-y-2">
-          {courses.map((course) => {
+          {listedCourses.map((course) => {
             const isPendingAdd = pending.some((a) => a.type === "add" && a.course.id === course.id);
             const isPendingUpdate = pending.some((a) => a.type === "update" && a.course.id === course.id);
             const isPendingDelete = pending.some((a) => a.type === "delete" && a.courseId === course.id);
@@ -518,7 +578,9 @@ export default function AdminCoursesPage() {
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2">
-                      <span className="text-xs font-bold text-green-700 bg-green-50 px-2 py-0.5 rounded">{course.code}</span>
+                      {course.code && (
+                        <span className="text-xs font-bold text-green-700 bg-green-50 px-2 py-0.5 rounded">{course.code}</span>
+                      )}
                       <p className="text-sm font-medium text-[#333] truncate">{course.name}</p>
                     </div>
                     <div className="flex items-center gap-3 mt-0.5">
@@ -535,6 +597,9 @@ export default function AdminCoursesPage() {
                     {course.year && (
                       <span className="text-[10px] text-blue-600 bg-blue-50 px-2 py-0.5 rounded border border-blue-100 hidden sm:inline">Year {course.year}</span>
                     )}
+                    {course.semester && (
+                      <span className="text-[10px] text-purple-600 bg-purple-50 px-2 py-0.5 rounded border border-purple-100 hidden sm:inline">Sem {course.semester}</span>
+                    )}
                     {course.department && (
                       <span className="text-[10px] text-[#999] bg-slate-50 px-2 py-0.5 rounded border border-slate-100 hidden sm:inline">{course.department}</span>
                     )}
@@ -549,6 +614,7 @@ export default function AdminCoursesPage() {
                             desc: course.description || "",
                             programId: course.program_id || "",
                             year: course.year || "",
+                            semester: course.semester || "",
                           }); }}
                           className="p-2 min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded hover:bg-amber-50 text-[#999] hover:text-amber-600 transition-colors"
                           title="Edit course"

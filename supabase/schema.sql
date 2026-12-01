@@ -40,14 +40,16 @@ create table if not exists public.programs (
 );
 
 -- COURSES
+-- `code` is nullable: some courses are only named, and are identified by name.
 create table if not exists public.courses (
   id uuid default uuid_generate_v4() primary key,
-  code text unique not null,
+  code text unique,
   name text not null,
   description text,
   department text,
   program_id uuid references public.programs(id) on delete set null, -- null = general course
   year integer,                                                      -- null = all years
+  semester integer check (semester in (1, 2)),                       -- null = not placed
   created_by uuid references public.profiles(id) on delete set null,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
@@ -105,6 +107,9 @@ create table if not exists public.questions (
   preamble text,
   created_at timestamptz not null default now()
 );
+
+-- Existing installs: add the semester a course is offered in.
+alter table public.courses add column if not exists semester integer check (semester in (1, 2));
 
 -- Existing installs: add the columns the question generator writes.
 alter table public.questions add column if not exists figure jsonb;
@@ -406,6 +411,7 @@ create trigger trg_quizzes_updated before update on public.quizzes
 create index if not exists idx_profiles_program_id on public.profiles(program_id);
 create index if not exists idx_courses_program_id on public.courses(program_id);
 create index if not exists idx_courses_year on public.courses(year);
+create index if not exists idx_courses_semester on public.courses(semester);
 create index if not exists idx_quizzes_course_id on public.quizzes(course_id);
 create index if not exists idx_quizzes_share_code on public.quizzes(share_code);
 create index if not exists idx_quizzes_host_id on public.quizzes(host_id);

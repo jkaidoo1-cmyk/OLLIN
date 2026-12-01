@@ -37,11 +37,16 @@ export async function GET(request: NextRequest) {
     // silently vanished.
     const local = request.headers.get("x-local-mode") === "true" && !isEphemeralHost();
     const programId = request.nextUrl.searchParams.get("program_id") || undefined;
+    // ?semester=1|2 keeps only the courses a programme offers that semester.
+    const semesterParam = request.nextUrl.searchParams.get("semester");
+    const semester = semesterParam === "1" || semesterParam === "2" ? Number(semesterParam) : undefined;
+    const bySemester = (list: any[]) =>
+      semester === undefined ? list : list.filter((c: any) => c.semester === semester);
 
     if (local) {
       const all = readLocalCourses();
       const courses = !programId ? all : all.filter((c: any) => c.program_id === programId || !c.program_id);
-      return NextResponse.json({ courses });
+      return NextResponse.json({ courses: bySemester(courses) });
     }
 
     const { getCourses } = await import("@/lib/data");
@@ -65,13 +70,13 @@ export async function GET(request: NextRequest) {
           knownCodes.add(code);
         }
       } catch { /* file store optional */ }
-      return NextResponse.json({ courses });
+      return NextResponse.json({ courses: bySemester(courses) });
     } catch (err) {
       // Where the disk persists, the file store is a real fallback.
       if (!isEphemeralHost()) {
         const all = readLocalCourses();
         const courses = !programId ? all : all.filter((c: any) => c.program_id === programId || !c.program_id);
-        return NextResponse.json({ courses });
+        return NextResponse.json({ courses: bySemester(courses) });
       }
       // Serverless: no durable file exists, so an empty per-instance list would
       // read as "the courses were deleted". Fail loudly instead.
@@ -100,7 +105,8 @@ export async function POST(request: NextRequest) {
     // silently vanished.
     const local = request.headers.get("x-local-mode") === "true" && !isEphemeralHost();
     const body = await request.json();
-    const { code, name, description, department, program_id, year } = body;
+    const { code, name, description, department, program_id, year, semester } = body;
+    const term = semester === 1 || semester === 2 ? semester : null;
 
     if (!code || !code.trim()) {
       return NextResponse.json({ error: "Course code is required" }, { status: 400 });
@@ -116,6 +122,7 @@ export async function POST(request: NextRequest) {
       department: department || null,
       program_id: program_id || null,
       year: year || null,
+      semester: term,
     };
 
     if (local) {
@@ -155,6 +162,7 @@ export async function POST(request: NextRequest) {
             department: coursePayload.department,
             program_id: isUuid(coursePayload.program_id) ? coursePayload.program_id : null,
             year: coursePayload.year,
+            semester: coursePayload.semester,
           })
           .select()
           .single();
@@ -241,6 +249,9 @@ export async function PATCH(request: NextRequest) {
       if (body.department !== undefined) course.department = body.department || null;
       if (body.program_id !== undefined) course.program_id = body.program_id || null;
       if (body.year !== undefined) course.year = body.year || null;
+      if (body.semester !== undefined) {
+        course.semester = body.semester === 1 || body.semester === 2 ? body.semester : null;
+      }
       course.updated_at = new Date().toISOString();
       writeLocalCourses(courses);
       const admin = await getSessionAdmin(request);
@@ -261,6 +272,9 @@ export async function PATCH(request: NextRequest) {
         if (body.department !== undefined) updates.department = body.department || null;
         if (body.program_id !== undefined) updates.program_id = body.program_id || null;
         if (body.year !== undefined) updates.year = body.year || null;
+        if (body.semester !== undefined) {
+          updates.semester = body.semester === 1 || body.semester === 2 ? body.semester : null;
+        }
         if (Object.keys(updates).length > 0) {
           const { error } = await admin.from("courses").update(updates).eq("id", id);
           if (error) throw error;
