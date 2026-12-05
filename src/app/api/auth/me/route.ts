@@ -24,7 +24,7 @@ export async function GET() {
           if (supabase) {
             const { data, error } = await timed<any>(marks, "profile", () => supabase
               .from("profiles")
-              .select("id, email, full_name, role, program_id, current_year")
+              .select("id, email, full_name, role, program_id, current_year, current_semester")
               .eq("id", sessionUser.id)
               .single());
             if (!error && data) profile = data;
@@ -39,6 +39,7 @@ export async function GET() {
           role: sessionUser.role,
           program_id: sessionUser.program_id ?? null,
           current_year: sessionUser.current_year ?? null,
+          current_semester: (sessionUser as any).current_semester ?? null,
         } as any;
       }
       return NextResponse.json({
@@ -49,6 +50,7 @@ export async function GET() {
           role: profile?.role || sessionUser.role || "student",
           program_id: (profile as any)?.program_id ?? null,
           current_year: (profile as any)?.current_year ?? 1,
+          current_semester: (profile as any)?.current_semester ?? null,
         },
         local: true,
       }, { headers: timingHeaders(marks) });

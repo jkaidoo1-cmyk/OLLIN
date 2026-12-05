@@ -28,6 +28,8 @@ export interface LocalUser {
   role: "admin" | "student";
   password: string;
   current_year?: number;
+  /** 1 or 2 — the semester the student is sitting, chosen on the profile page. */
+  current_semester?: number | null;
   /** Programme chosen at signup or in the profile; decides which courses show. */
   program_id?: string | null;
 }

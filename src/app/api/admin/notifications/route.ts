@@ -8,7 +8,12 @@ import { recordAdminAction } from "@/lib/audit";
 /**
  * POST /api/admin/notifications — send an in-app notification (admin only).
  *
- * Body: { title, message, type?, audience: "all" | "user", user_id? }
+ * Body: { title, message, type?, audience: "all" | "user" | "selected",
+ *         user_id?, user_ids? }
+ *
+ * "selected" carries the ids an admin picked by category (a department, a year
+ * group or one class) — the page resolves the category against the same user
+ * list it shows, so the send never re-derives a different audience.
  *
  * Recipients live in two stores, same split as /api/notifications: uuid
  * accounts have rows in Supabase, seeded / file-mode accounts ("demo-001")
@@ -24,6 +29,8 @@ const TYPES = ["quiz", "result", "system"] as const;
 const MAX_TITLE = 200;
 const MAX_MESSAGE = 2000;
 const INSERT_CHUNK = 500;
+/** A whole faculty, year group or class can be larger than a demo cohort. */
+const MAX_RECIPIENTS = 5000;
 
 export async function POST(request: NextRequest) {
   const admin = await getSessionAdmin(request);
@@ -40,8 +47,28 @@ export async function POST(request: NextRequest) {
     const title = String(body.title ?? "").trim().slice(0, MAX_TITLE);
     const message = String(body.message ?? "").trim().slice(0, MAX_MESSAGE);
     const type = TYPES.includes(body.type) ? body.type : "system";
-    const audience = body.audience === "user" ? "user" : "all";
     const targetId = body.user_id ? String(body.user_id).trim() : "";
+    const requestedIds: string[] = Array.isArray(body.user_ids)
+      ? Array.from(
+          new Set(
+            (body.user_ids as unknown[])
+              .map((v) => String(v || "").trim())
+              .filter((v): v is string => v.length > 0)
+          )
+        )
+      : [];
+    if (requestedIds.length > MAX_RECIPIENTS) {
+      return NextResponse.json(
+        { error: `That is ${requestedIds.length} people; one send can reach ${MAX_RECIPIENTS}.` },
+        { status: 413 }
+      );
+    }
+    const audience =
+      body.audience === "user"
+        ? "user"
+        : body.audience === "selected" || requestedIds.length > 0
+          ? "selected"
+          : "all";
 
     if (!title) {
       return NextResponse.json({ error: "A title is required" }, { status: 400 });
@@ -51,6 +78,12 @@ export async function POST(request: NextRequest) {
     }
     if (audience === "user" && !targetId) {
       return NextResponse.json({ error: "Choose who should receive this" }, { status: 400 });
+    }
+    if (audience === "selected" && requestedIds.length === 0) {
+      return NextResponse.json(
+        { error: "Nobody matches that group — pick another one" },
+        { status: 400 }
+      );
     }
 
     const adminClient = await createAdminClient();
@@ -68,6 +101,12 @@ export async function POST(request: NextRequest) {
         }
         fileRecipients = [targetId];
       }
+    } else if (audience === "selected") {
+      // The ids come from the admin's own user list; each one still has to be
+      // resolved against the store it belongs to, and unknown ids are dropped.
+      const knownFileIds = new Set(localUsers.map((u: { id: string }) => u.id));
+      uuidRecipients = requestedIds.filter((id) => UUID_RE.test(id));
+      fileRecipients = requestedIds.filter((id) => !UUID_RE.test(id) && knownFileIds.has(id));
     } else {
       if (adminClient) {
         const { data, error } = await adminClient.from("profiles").select("id");
@@ -149,7 +188,13 @@ export async function POST(request: NextRequest) {
       "notification.send",
       "notification",
       null,
-      `Sent "${title}" to ${audience === "user" ? `user ${targetId}` : "all users"} (${sent})`
+      `Sent "${title}" to ${
+        audience === "user"
+          ? `user ${targetId}`
+          : audience === "selected"
+            ? `${audience === "selected" ? requestedIds.length : 0} selected user(s)`
+            : "all users"
+      } (${sent})`
     );
 
     return NextResponse.json({ ok: true, sent, audience });

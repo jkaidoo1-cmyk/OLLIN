@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { AtSign, ChevronDown, ChevronRight, Download, Eye, EyeOff, GraduationCap, KeyRound, LifeBuoy, Loader2, LogOut, UserRound } from "lucide-react";
 import { BrandSpinner } from "@/components/Logo";
 import { useToast } from "@/components/ui/toast";
@@ -25,9 +25,10 @@ interface Me {
   role: string;
   program_id?: string | null;
   current_year?: number | null;
+  current_semester?: number | null;
 }
 
-type OpenSection = "programme" | "year" | "password" | "install" | null;
+type OpenSection = "programme" | "year" | "semester" | "password" | "install" | null;
 
 /** Chrome/Edge fire beforeinstallprompt with this shape; lib.dom doesn't declare it. */
 interface BeforeInstallPromptEvent extends Event {
@@ -53,10 +54,18 @@ export default function ProfilePage() {
 
   const { pending: savingYear, begin: beginYear, end: endYear } = usePendingAction();
   const [savedYearFlash, setSavedYearFlash] = useState<number | null>(null);
+  const { pending: savingSemester, begin: beginSemester, end: endSemester } =
+    usePendingAction();
+  const [savedSemesterFlash, setSavedSemesterFlash] = useState<number | null>(null);
 
   // Programme picker: students choose their own course, so it is loaded when
   // the row is opened rather than on every profile visit.
-  const [programs, setPrograms] = useState<Array<{ id: string; code?: string; name?: string }>>([]);
+  const [programs, setPrograms] = useState<
+    Array<{ id: string; code?: string; name?: string; department?: string | null }>
+  >([]);
+  // Which department is expanded in the programme picker. 31+ programmes in a
+  // flat list is a scroll hunt; each department opens to its own short list.
+  const [openDepartment, setOpenDepartment] = useState<string | null>(null);
   const [loadingPrograms, setLoadingPrograms] = useState(false);
   const { pending: savingProgram, begin: beginProgram, end: endProgram } = usePendingAction();
 
@@ -128,7 +137,14 @@ export default function ProfilePage() {
     return () => { cancelled = true; };
   }, [programId]);
 
-  const syncLocalMirror = (patch: Partial<{ full_name: string; current_year: number; program_id: string | null }>) => {
+  const syncLocalMirror = (
+    patch: Partial<{
+      full_name: string;
+      current_year: number;
+      current_semester: number;
+      program_id: string | null;
+    }>
+  ) => {
     try {
       const raw = localStorage.getItem("ollin_local_user");
       if (raw) {
@@ -163,6 +179,33 @@ export default function ProfilePage() {
       toast.error("Could not update year. Check your connection.");
     } finally {
       endYear();
+    }
+  };
+
+  const saveSemester = async (semester: number) => {
+    if (!me || semester === me.current_semester) { setOpen(null); return; }
+    if (!beginSemester()) return;
+    try {
+      const res = await fetch("/api/auth/profile", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ current_semester: semester }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setMe((m) => (m ? { ...m, current_semester: semester } : m));
+        syncLocalMirror({ current_semester: semester });
+        setSavedSemesterFlash(semester);
+        setTimeout(() => setSavedSemesterFlash(null), 1800);
+        setOpen(null);
+        toast.success(`Semester ${semester} saved`);
+      } else {
+        toast.error(data.error || "Could not update semester");
+      }
+    } catch {
+      toast.error("Could not update semester. Check your connection.");
+    } finally {
+      endSemester();
     }
   };
 
@@ -303,6 +346,25 @@ export default function ProfilePage() {
   };
 
   const year = me.current_year || 1;
+  const semester = me.current_semester ?? null;
+
+  // Programmes grouped under the department that runs them, alphabetically.
+  const programmesByDepartment = (() => {
+    const groups = new Map<string, Array<{ id: string; code?: string; name?: string }>>();
+    for (const p of programs) {
+      const department = (p.department || "").trim() || "Other programmes";
+      if (!groups.has(department)) groups.set(department, []);
+      groups.get(department)!.push(p);
+    }
+    return [...groups.entries()]
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([department, list]) => ({
+        department,
+        programmes: [...list].sort((a, b) =>
+          (a.name || a.code || "").localeCompare(b.name || b.code || "")
+        ),
+      }));
+  })();
   const pwLen = newPw.length;
   const pwScore = pwLen === 0 ? 0 : pwLen < 6 ? 1 : pwLen < 10 ? 2 : 3;
   const pwLabel = ["", "Too short — 6 minimum", "Decent", "Strong password"][pwScore];
@@ -404,6 +466,58 @@ export default function ProfilePage() {
         </div>
         )}
 
+        {/* Semester row — which semester the student is sitting. */}
+        {me.role !== "admin" && (
+        <div>
+          <button
+            type="button"
+            onClick={() => setOpen(open === "semester" ? null : "semester")}
+            aria-expanded={open === "semester"}
+            className="w-full flex items-center gap-3 px-4 py-3.5 hover:bg-[#fafafa] transition-colors text-left"
+          >
+            <span className="w-8 h-8 rounded-lg bg-[#e6f0e8] flex items-center justify-center shrink-0">
+              <GraduationCap className="w-4 h-4 text-[#006633]" />
+            </span>
+            <span className="flex-1 min-w-0">
+              <span className="block text-sm font-medium text-[#333]">Semester</span>
+              <span className="block text-xs text-[#999]">
+                {savedSemesterFlash
+                  ? `Saved — ${savedSemesterFlash === 1 ? "First" : "Second"} semester`
+                  : semester
+                    ? `${semester === 1 ? "First" : "Second"} semester`
+                    : "Not chosen yet"}
+              </span>
+            </span>
+            <ChevronDown className={`w-4 h-4 text-[#ccc] shrink-0 transition-transform ${open === "semester" ? "rotate-180" : ""}`} />
+          </button>
+          {open === "semester" && (
+            <div className="px-4 pb-4">
+              <div className="grid grid-cols-2 gap-2">
+                {[1, 2].map((s) => (
+                  <button
+                    key={s}
+                    type="button"
+                    disabled={savingSemester}
+                    data-pending={savingSemester || undefined}
+                    onClick={() => saveSemester(s)}
+                    className={`relative py-2.5 rounded-md text-sm font-medium border transition-colors ${
+                      s === semester
+                        ? "bg-[#006633] text-white border-[#006633]"
+                        : "bg-white text-[#333] border-[#e0e0e0] hover:border-[#006633] hover:text-[#006633]"
+                    }`}
+                  >
+                    {s === 1 ? "First semester" : "Second semester"}
+                    {savingSemester && s === semester && (
+                      <Loader2 className="w-3 h-3 animate-spin absolute top-1.5 right-1.5" />
+                    )}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+        )}
+
         {/* Programme row — students choose their own course. */}
         {me.role !== "admin" && (
         <div>
@@ -432,23 +546,65 @@ export default function ProfilePage() {
                 <p className="text-xs text-[#999]">Your administrator hasn&apos;t added any programmes yet.</p>
               ) : (
                 <div className="space-y-2">
-                  {programs.map((p) => {
-                    const active = (me.program_id ?? "") === p.id;
+                  {programmesByDepartment.map(({ department, programmes }) => {
+                    const expanded = openDepartment === department;
+                    const holdsMine = programmes.some(
+                      (p) => (me.program_id ?? "") === p.id
+                    );
                     return (
-                      <button
-                        key={p.id}
-                        type="button"
-                        disabled={savingProgram}
-                        data-pending={savingProgram || undefined}
-                        onClick={() => saveProgram(p.id)}
-                        className={`w-full text-left px-3 py-2.5 rounded-md text-sm font-medium border transition-colors ${
-                          active
-                            ? "bg-[#006633] text-white border-[#006633]"
-                            : "bg-white text-[#333] border-[#e0e0e0] hover:border-[#006633] hover:text-[#006633]"
-                        }`}
+                      <div
+                        key={department}
+                        className="rounded-md border border-[#e0e0e0] bg-white overflow-hidden"
                       >
-                        {p.code ? `${p.code} — ${p.name || ""}` : p.name || p.id}
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setOpenDepartment(expanded ? null : department)
+                          }
+                          aria-expanded={expanded}
+                          className="w-full flex items-center gap-2 px-3 py-2.5 text-left hover:bg-[#fafafa] transition-colors"
+                        >
+                          <span className="flex-1 min-w-0 text-sm font-medium text-[#333] truncate">
+                            {department}
+                          </span>
+                          {holdsMine && (
+                            <span className="text-[10px] font-semibold uppercase tracking-wide text-[#006633]">
+                              Mine
+                            </span>
+                          )}
+                          <span className="text-[11px] text-[#999]">
+                            {programmes.length}
+                          </span>
+                          <ChevronDown
+                            className={`w-4 h-4 text-[#ccc] shrink-0 transition-transform ${
+                              expanded ? "rotate-180" : ""
+                            }`}
+                          />
+                        </button>
+                        {expanded && (
+                          <div className="px-2 pb-2 pt-2 space-y-1.5 border-t border-[#f0f0f0]">
+                            {programmes.map((p) => {
+                              const active = (me.program_id ?? "") === p.id;
+                              return (
+                                <button
+                                  key={p.id}
+                                  type="button"
+                                  disabled={savingProgram}
+                                  data-pending={savingProgram || undefined}
+                                  onClick={() => saveProgram(p.id)}
+                                  className={`w-full text-left px-3 py-2.5 rounded-md text-sm font-medium border transition-colors ${
+                                    active
+                                      ? "bg-[#006633] text-white border-[#006633]"
+                                      : "bg-white text-[#333] border-[#e0e0e0] hover:border-[#006633] hover:text-[#006633]"
+                                  }`}
+                                >
+                                  {p.code ? `${p.code} — ${p.name || ""}` : p.name || p.id}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
                     );
                   })}
                   {me.program_id && (

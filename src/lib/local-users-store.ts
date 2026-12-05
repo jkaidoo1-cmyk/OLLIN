@@ -24,6 +24,8 @@ export interface StoredLocalUser {
   password_hash?: string;
   program_id?: string | null;
   current_year?: number;
+  /** 1 or 2; the semester the student is currently sitting. */
+  current_semester?: number | null;
   created_at: string;
 }
 

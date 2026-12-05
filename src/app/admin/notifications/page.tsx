@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Bell, Loader2, Send, Users, UserRound } from "lucide-react";
+import { Bell, Building2, CalendarDays, GraduationCap, Loader2, Send, Users, UserRound } from "lucide-react";
 import { useToast } from "@/components/ui/toast";
 import { statusMessage } from "@/lib/client-errors";
 import { isLocalMode } from "@/lib/local";
@@ -30,7 +30,18 @@ interface User {
   email: string;
   full_name: string;
   role: string;
+  program_id?: string | null;
+  current_year?: number | null;
 }
+
+interface Programme {
+  id: string;
+  code?: string;
+  name?: string;
+  department?: string | null;
+}
+
+type Audience = "all" | "department" | "year" | "class" | "user";
 
 export default function AdminNotificationsPage() {
   const toast = useToast();
@@ -40,9 +51,14 @@ export default function AdminNotificationsPage() {
   const [usersError, setUsersError] = useState("");
   const [loadingUsers, setLoadingUsers] = useState(true);
 
-  const [audience, setAudience] = useState<"all" | "user">("all");
+  const [audience, setAudience] = useState<Audience>("all");
+  const [programmes, setProgrammes] = useState<Programme[]>([]);
   const [search, setSearch] = useState("");
   const [userId, setUserId] = useState("");
+  const [department, setDepartment] = useState("");
+  const [yearGroup, setYearGroup] = useState("");
+  const [classProgram, setClassProgram] = useState("");
+  const [classYear, setClassYear] = useState("");
   const [type, setType] = useState<NotifType>("system");
   const [title, setTitle] = useState("");
   const [message, setMessage] = useState("");
@@ -58,6 +74,10 @@ export default function AdminNotificationsPage() {
         if (!res.ok) throw new Error(data.error || statusMessage(res.status));
         setUsers(data.users || []);
         setUsersError("");
+        // Departments come from the programme each account is enrolled in.
+        const programRes = await fetch("/api/programs");
+        const programData = await programRes.json().catch(() => ({}));
+        setProgrammes(Array.isArray(programData.programs) ? programData.programs : []);
       } catch (err) {
         setUsersError(err instanceof Error ? err.message : "Couldn't load the user list");
       } finally {
@@ -81,10 +101,48 @@ export default function AdminNotificationsPage() {
 
   const selected = users.find((u) => u.id === userId);
 
+  /** Programme id → the department that runs it. */
+  const departmentOf = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const p of programmes) {
+      map.set(p.id, (p.department || "").trim() || "Other programmes");
+    }
+    return map;
+  }, [programmes]);
+
+  const departments = useMemo(() => {
+    const names = new Set<string>();
+    for (const p of programmes) names.add((p.department || "").trim() || "Other programmes");
+    return [...names].sort((a, b) => a.localeCompare(b));
+  }, [programmes]);
+
+  /** Everyone in the chosen category, resolved from the same list shown above. */
+  const categoryRecipients = useMemo(() => {
+    if (audience === "department") {
+      if (!department) return [];
+      return users.filter(
+        (u) => u.program_id && departmentOf.get(u.program_id) === department
+      );
+    }
+    if (audience === "year") {
+      if (!yearGroup) return [];
+      return users.filter((u) => String(u.current_year ?? "") === yearGroup);
+    }
+    if (audience === "class") {
+      if (!classProgram || !classYear) return [];
+      return users.filter(
+        (u) =>
+          u.program_id === classProgram && String(u.current_year ?? "") === classYear
+      );
+    }
+    return [];
+  }, [audience, department, yearGroup, classProgram, classYear, users, departmentOf]);
+
   const canSend =
     title.trim().length > 0 &&
     message.trim().length > 0 &&
-    (audience === "all" || !!userId) &&
+    (audience === "all" ||
+      (audience === "user" ? !!userId : categoryRecipients.length > 0)) &&
     !sending;
 
   const send = async () => {
@@ -101,8 +159,12 @@ export default function AdminNotificationsPage() {
           title,
           message,
           type,
-          audience,
+          audience: audience === "all" || audience === "user" ? audience : "selected",
           user_id: audience === "user" ? userId : undefined,
+          user_ids:
+            audience === "all" || audience === "user"
+              ? undefined
+              : categoryRecipients.map((u) => u.id),
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -150,6 +212,30 @@ export default function AdminNotificationsPage() {
             </button>
             <button
               type="button"
+              onClick={() => setAudience("department")}
+              className={`chip ${audience === "department" ? "active" : ""}`}
+            >
+              <Building2 className="w-3.5 h-3.5" />
+              Department
+            </button>
+            <button
+              type="button"
+              onClick={() => setAudience("year")}
+              className={`chip ${audience === "year" ? "active" : ""}`}
+            >
+              <CalendarDays className="w-3.5 h-3.5" />
+              Year group
+            </button>
+            <button
+              type="button"
+              onClick={() => setAudience("class")}
+              className={`chip ${audience === "class" ? "active" : ""}`}
+            >
+              <GraduationCap className="w-3.5 h-3.5" />
+              One class
+            </button>
+            <button
+              type="button"
               onClick={() => setAudience("user")}
               className={`chip ${audience === "user" ? "active" : ""}`}
             >
@@ -158,6 +244,93 @@ export default function AdminNotificationsPage() {
             </button>
           </div>
         </div>
+
+        {/* Category pickers: a whole department, a year group or one class. */}
+        {audience === "department" && (
+          <div className="space-y-2">
+            <label className="block text-xs font-semibold text-[#666]">Department</label>
+            <select
+              className="input-field"
+              value={department}
+              onChange={(e) => setDepartment(e.target.value)}
+            >
+              <option value="">Choose a department…</option>
+              {departments.map((d) => (
+                <option key={d} value={d}>
+                  {d}
+                </option>
+              ))}
+            </select>
+            <p className="text-[11px] text-[#888]">
+              {department
+                ? `${categoryRecipients.length} ${categoryRecipients.length === 1 ? "student" : "students"} in this department`
+                : "Everyone enrolled in a programme under this department."}
+            </p>
+          </div>
+        )}
+
+        {audience === "year" && (
+          <div className="space-y-2">
+            <label className="block text-xs font-semibold text-[#666]">Year group</label>
+            <select
+              className="input-field"
+              value={yearGroup}
+              onChange={(e) => setYearGroup(e.target.value)}
+            >
+              <option value="">Choose a year…</option>
+              {[1, 2, 3, 4, 5, 6].map((y) => (
+                <option key={y} value={String(y)}>
+                  Year {y}
+                </option>
+              ))}
+            </select>
+            <p className="text-[11px] text-[#888]">
+              {yearGroup
+                ? `${categoryRecipients.length} ${categoryRecipients.length === 1 ? "student" : "students"} in Year ${yearGroup}`
+                : "Every student whose class year matches, across all programmes."}
+            </p>
+          </div>
+        )}
+
+        {audience === "class" && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div className="space-y-2">
+              <label className="block text-xs font-semibold text-[#666]">Programme</label>
+              <select
+                className="input-field"
+                value={classProgram}
+                onChange={(e) => setClassProgram(e.target.value)}
+              >
+                <option value="">Choose a programme…</option>
+                {programmes.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.code ? `${p.code} — ${p.name || ""}` : p.name || p.id}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="space-y-2">
+              <label className="block text-xs font-semibold text-[#666]">Year</label>
+              <select
+                className="input-field"
+                value={classYear}
+                onChange={(e) => setClassYear(e.target.value)}
+              >
+                <option value="">Choose a year…</option>
+                {[1, 2, 3, 4, 5, 6].map((y) => (
+                  <option key={y} value={String(y)}>
+                    Year {y}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <p className="text-[11px] text-[#888] sm:col-span-2">
+              {classProgram && classYear
+                ? `${categoryRecipients.length} ${categoryRecipients.length === 1 ? "student" : "students"} in this class`
+                : "One programme, one year — that is one class."}
+            </p>
+          </div>
+        )}
 
         {/* Recipient picker */}
         {audience === "user" && (
@@ -263,9 +436,13 @@ export default function AdminNotificationsPage() {
           <p className="text-[11px] text-[#888] leading-relaxed">
             {audience === "all"
               ? "Everyone with an account receives this once."
-              : selected
-                ? `Only ${selected.full_name || selected.email} receives this.`
-                : "Choose a recipient to continue."}
+              : audience === "user"
+                ? selected
+                  ? `Only ${selected.full_name || selected.email} receives this.`
+                  : "Choose a recipient to continue."
+                : categoryRecipients.length > 0
+                  ? `${categoryRecipients.length} ${categoryRecipients.length === 1 ? "person" : "people"} in this group receive this.`
+                  : "Choose a group to continue."}
           </p>
           <button
             type="button"

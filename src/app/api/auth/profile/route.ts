@@ -23,6 +23,7 @@ export async function PATCH(request: NextRequest) {
 
   let body: {
     current_year?: number;
+    current_semester?: number;
     program_id?: string | null;
     full_name?: string;
     current_password?: string;
@@ -88,13 +89,24 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json({ message: "Password updated" });
   }
 
-  const updates: { current_year?: number; program_id?: string | null } = {};
+  const updates: {
+    current_year?: number;
+    current_semester?: number;
+    program_id?: string | null;
+  } = {};
   if (body.current_year !== undefined) {
     const y = Number(body.current_year);
     if (!Number.isInteger(y) || y < 1 || y > 8) {
       return NextResponse.json({ error: "Year must be between 1 and 8" }, { status: 400 });
     }
     updates.current_year = y;
+  }
+  if (body.current_semester !== undefined) {
+    const s = Number(body.current_semester);
+    if (s !== 1 && s !== 2) {
+      return NextResponse.json({ error: "Semester must be 1 or 2" }, { status: 400 });
+    }
+    updates.current_semester = s;
   }
   if (body.program_id !== undefined) {
     // Empty string clears the choice; anything else is the programme picked
@@ -130,6 +142,19 @@ export async function PATCH(request: NextRequest) {
         }
         const { error } = await admin.from("profiles").update(updates).eq("id", session.id);
         if (error) {
+          // current_semester arrives with a migration; say so instead of a
+          // generic failure that looks like the year could not be saved either.
+          const missingColumn =
+            /current_semester/i.test(error.message) || error.code === "PGRST204";
+          if (missingColumn) {
+            return NextResponse.json(
+              {
+                error:
+                  "Your semester wasn't saved yet: run supabase/profile-semester.sql once in the Supabase SQL editor, then try again.",
+              },
+              { status: 400 }
+            );
+          }
           return serverError("profile.update", error, {
             message: "Your profile change wasn't saved. Please try again.",
           });
@@ -145,6 +170,7 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json({ error: "User not found" }, { status: 404 });
     }
     if (updates.current_year !== undefined) user.current_year = updates.current_year;
+    if (updates.current_semester !== undefined) user.current_semester = updates.current_semester;
     if (updates.program_id !== undefined) user.program_id = updates.program_id;
     writeLocalUsers(users);
     return NextResponse.json({ message: "Profile updated" });
