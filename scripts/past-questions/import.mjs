@@ -179,7 +179,9 @@ function classesFor(folder, year, courses, paperTexts) {
   let best = null;
   for (const course of courses) {
     if ((course.year ?? null) !== year) continue;
-    let score = similarity(course.name, folder);
+    // Direction matters: cover the archive's folder name with the course's
+    // words, so a long catalogue title is not punished for its extra words.
+    let score = similarity(folder, course.name);
     if (!score) continue;
     // "STRENGTH OF MATERIALS" is part one unless it says otherwise; a numbered
     // course is a weaker guess than an unnumbered one — and a folder that says
@@ -201,7 +203,7 @@ function classesFor(folder, year, courses, paperTexts) {
     matchedBy: best.score >= 0.6 ? "title" : "title-weak",
     score: best.score,
     rows: courses.filter(
-      (c) => (c.year ?? null) === year && similarity(c.name, name) >= 0.95
+      (c) => (c.year ?? null) === year && similarity(name, c.name) >= 0.95
     ),
   };
 }
@@ -372,6 +374,26 @@ console.log(
   `archives: ${zips.map((z) => `L${z.level}`).join(", ")} | courses: ${courses.length}` +
     ` | mode: ${SAVE ? "save" : "dry run"}`
 );
+
+// `--why "name"` explains one folder's match without touching anything.
+if (flag("--why")) {
+  const name = flag("--why");
+  const year = Number(flag("--year") || 2);
+  const folderWords = new Set(words(name));
+  const folderNums = numerals(folderWords);
+  const ranked = JSON.parse(readFileSync(join(ROOT, ".ollin-courses.json"), "utf8"))
+    .filter((c) => (c.year ?? null) === year)
+    .map((c) => ({ course: c, score: similarity(name, c.name) }))
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 6);
+  console.log(`folder "${name}" year ${year} words=${[...folderWords].join(",")} nums=${[...folderNums].join(",")}`);
+  for (const r of ranked) {
+    console.log(
+      `  ${r.score.toFixed(2)}  ${r.course.name}  words=${[...words(r.course.name)].join(",")}`
+    );
+  }
+  process.exit(0);
+}
 
 await login();
 
