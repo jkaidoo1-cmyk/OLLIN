@@ -13,20 +13,11 @@ export async function GET() {
     if (sessionUser) {
       const { readLocalUsers } = await import("@/lib/local-users-store");
       const stored = readLocalUsers().find((u) => u.id === sessionUser.id);
-      // If the user isn't in the local file, try Supabase profiles (migrated users).
+      // If the user isn't in the local file, read their profile row. The
+      // signed cookie is deliberately the LAST resort: it carries what the
+      // account looked like when it logged in, so trusting it first made a
+      // student who changed class year keep seeing the old year's courses.
       let profile = stored;
-      // The session resolution already read this profile row, so use what it
-      // carried instead of querying the same row again (300ms per page load).
-      if (!profile && sessionUser.full_name !== undefined && sessionUser.full_name !== null) {
-        profile = {
-          id: sessionUser.id,
-          email: sessionUser.email,
-          full_name: sessionUser.full_name,
-          role: sessionUser.role,
-          program_id: sessionUser.program_id ?? null,
-          current_year: sessionUser.current_year ?? null,
-        } as any;
-      }
       if (!profile) {
         try {
           const supabase = await timed(marks, "client", () => createClient());
@@ -38,7 +29,17 @@ export async function GET() {
               .single());
             if (!error && data) profile = data;
           }
-        } catch { /* Supabase unreachable — trust the signed cookie */ }
+        } catch { /* Supabase unreachable — fall back to the cookie */ }
+      }
+      if (!profile && sessionUser.full_name !== undefined && sessionUser.full_name !== null) {
+        profile = {
+          id: sessionUser.id,
+          email: sessionUser.email,
+          full_name: sessionUser.full_name,
+          role: sessionUser.role,
+          program_id: sessionUser.program_id ?? null,
+          current_year: sessionUser.current_year ?? null,
+        } as any;
       }
       return NextResponse.json({
         user: {

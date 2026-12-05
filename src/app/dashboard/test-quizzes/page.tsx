@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
-import { getLocalUser } from "@/lib/local";
+import { getCurrentUser } from "@/lib/current-user";
 import { Quiz, Course } from "@/lib/types";
 import { SkeletonList } from "@/components/Skeleton";
 import { QuizViewSwitcher } from "@/components/QuizViewSwitcher";
@@ -31,11 +31,13 @@ interface CourseWithQuizzes {
 function buildCourseGroups(
   savedLinks: Array<{ quiz_id: string; course_id: string }>,
   allCourses: Course[],
-  allQuizzes: Quiz[]
+  allQuizzes: Quiz[],
+  studentYear: number | null
 ): CourseWithQuizzes[] {
-  // Filter courses by the student's current year (when known)
-  const user = getLocalUser();
-  const studentYear = user?.current_year;
+  // Filter courses by the student's current year. The year comes from the
+  // account on the server: reading the browser mirror meant a signed-in
+  // student who changed class kept seeing the quizzes of their old year,
+  // because the mirror is only written in local mode.
   const yearCourses = studentYear
     ? allCourses.filter((c) => !c.year || c.year === studentYear)
     : allCourses;
@@ -107,20 +109,31 @@ export default function TestQuizzesPage() {
 
     type SavedLink = { quiz_id: string; course_id: string };
 
-    const paint = (quizzes: Quiz[], savedLinks: SavedLink[], courses: Course[]) => {
+    const paint = (
+      quizzes: Quiz[],
+      savedLinks: SavedLink[],
+      courses: Course[],
+      year: number | null
+    ) => {
       if (!alive) return;
-      setCoursesWithQuizzes(buildCourseGroups(savedLinks, courses, quizzes));
+      setCoursesWithQuizzes(buildCourseGroups(savedLinks, courses, quizzes, year));
       setLoading(false);
     };
 
     const cachedQuizzes = getResource<Quiz[]>("quizzes")?.data;
     const cachedSaved = getResource<SavedLink[]>("saved-quizzes")?.data;
     const cachedCourses = getResource<Course[]>("courses")?.data;
-    if (cachedQuizzes && cachedSaved && cachedCourses) {
-      paint(cachedQuizzes, cachedSaved, cachedCourses);
-    }
 
     (async () => {
+      // The year decides which courses this student may see, so it is resolved
+      // before the cached rows are painted — otherwise the previous class's
+      // quizzes flash (and, on a failed refresh, stay) on screen.
+      const user = await getCurrentUser().catch(() => null);
+      const year = user?.currentYear ?? null;
+      if (cachedQuizzes && cachedSaved && cachedCourses) {
+        paint(cachedQuizzes, cachedSaved, cachedCourses, year);
+      }
+
       try {
         // Quiz rows come back as a difference against the cache; the other two
         // lists are small and shared with the layout's warm-up.
@@ -137,7 +150,7 @@ export default function TestQuizzesPage() {
             return data.courses || [];
           }),
         ]);
-        paint(quizzes, savedLinks, courses);
+        paint(quizzes, savedLinks, courses, year);
       } catch {
         if (alive) setLoading(false);
       }

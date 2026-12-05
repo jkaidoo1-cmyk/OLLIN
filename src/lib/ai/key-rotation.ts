@@ -166,18 +166,54 @@ function isQuotaError(msg: string): boolean {
   );
 }
 
+// ─── Concurrency ──────────────────────────────────────────────────────
+// A class submits at the same moment. A key that is already serving a request,
+// or that has just answered "busy", must not be handed out again while another
+// one is free — otherwise the second request queues behind the first and fails
+// with a rate-limit error the site could have avoided.
+
+const inFlight = new Map<string, number>();
+const coolingUntil = new Map<string, number>();
+
+/** How long a key that answered "busy" is pushed to the back of the line. */
+const BUSY_COOLDOWN_MS = 30_000;
+
+const BUSY_PATTERN =
+  /rate|429|limit|quota|busy|overload|high demand|503\b|unavailable|too many|capacity/i;
+
+const load = (id: string) => inFlight.get(id) ?? 0;
+const isCooling = (id: string) => (coolingUntil.get(id) ?? 0) > Date.now();
+const markBusy = (id: string) => coolingUntil.set(id, Date.now() + BUSY_COOLDOWN_MS);
+
+function beginCall(id: string) {
+  inFlight.set(id, load(id) + 1);
+}
+
+function endCall(id: string) {
+  const next = load(id) - 1;
+  if (next > 0) inFlight.set(id, next);
+  else inFlight.delete(id);
+}
+
 /**
- * Get enabled keys for a provider, rotating: least-used first, and keys
- * with a recent quota/auth error go to the back of the line.
+ * Get enabled keys for a provider, in the order they should be tried: keys
+ * that are not serving anything and are not cooling come first, then the
+ * least-used. A key that just refused work is tried last.
  */
 export async function getKeysForProvider(provider: string): Promise<Array<{ id: string; key: string }>> {
   const allKeys = await getAllKeys();
   return allKeys
     .filter((k) => k.enabled && k.key && k.provider === provider)
     .sort((a, b) => {
+      const aCool = isCooling(a.id) ? 1 : 0;
+      const bCool = isCooling(b.id) ? 1 : 0;
+      if (aCool !== bCool) return aCool - bCool;
       const aErr = a.last_error ? 1 : 0;
       const bErr = b.last_error ? 1 : 0;
       if (aErr !== bErr) return aErr - bErr; // healthy keys first
+      const aLoad = load(a.id);
+      const bLoad = load(b.id);
+      if (aLoad !== bLoad) return aLoad - bLoad; // spread concurrent calls
       return a.total_requests - b.total_requests; // least-used first
     })
     .map((k) => ({ id: k.id, key: k.key }));
@@ -334,9 +370,11 @@ export async function tryWithRotation<T>(
   let lastError: Error | null = null;
 
   for (const keyEntry of keys) {
+    beginCall(keyEntry.id);
     try {
       const result = await operation(keyEntry.key);
       clearKeyError(keyEntry.id);
+      coolingUntil.delete(keyEntry.id);
       onKeyUsed?.(keyEntry.id);
       return { result, keyId: keyEntry.id };
     } catch (err) {
@@ -346,25 +384,20 @@ export async function tryWithRotation<T>(
       recordKeyError(keyEntry.id, error.message);
 
       const msg = error.message.toLowerCase();
-      const isRateLimit = msg.includes("rate") || msg.includes("429") || msg.includes("limit");
-      const isAuthError = msg.includes("401") || msg.includes("403") || msg.includes("invalid") || msg.includes("unauthorized");
+      const isAuthError =
+        msg.includes("401") || msg.includes("403") ||
+        msg.includes("invalid") || msg.includes("unauthorized");
       const isQuota = msg.includes("quota") || msg.includes("insufficient") || msg.includes("billing");
 
       // Non-recoverable errors: stop immediately (bad key, not a capacity issue)
       if (isAuthError && !isQuota) throw error;
 
-      // Rate limit — brief pause, one retry on the same key, then move on
-      if (isRateLimit) {
-        await new Promise((r) => setTimeout(r, 5000));
-        try {
-          const result = await operation(keyEntry.key);
-          clearKeyError(keyEntry.id);
-          onKeyUsed?.(keyEntry.id);
-          return { result, keyId: keyEntry.id };
-        } catch (retryErr) {
-          lastError = retryErr instanceof Error ? retryErr : new Error(String(retryErr));
-        }
-      }
+      // Busy or rate-limited: hand the work to the next key straight away.
+      // Waiting on the same key is what turned one slow call into a failure for
+      // everyone else submitting in the same minute.
+      if (BUSY_PATTERN.test(error.message)) markBusy(keyEntry.id);
+    } finally {
+      endCall(keyEntry.id);
     }
   }
 

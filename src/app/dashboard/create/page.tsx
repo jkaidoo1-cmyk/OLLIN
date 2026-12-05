@@ -636,6 +636,14 @@ export default function CreateQuizPage() {
     setTimeout(() => setCopiedLink(false), 2000);
   };
 
+  // A quiz made for yourself is ready to take the moment it is saved. Sending
+  // the creator to a "ready" screen and making them find it in My Quizzes
+  // first was an extra step for a quiz only they can take.
+  useEffect(() => {
+    if (!generatedCode || editId || !generatedCode.startsWith("SELF-")) return;
+    router.push(`/quiz/${generatedCode}?guest=Me`);
+  }, [generatedCode, editId, router]);
+
   // ── Published screen ──────────────────────
   if (generatedCode) {
     const isSelfStudy = generatedCode.startsWith("SELF-");

@@ -6,6 +6,8 @@ export interface CurrentUser {
   name: string;
   email: string | null;
   isGuest: boolean;
+  /** The class year the catalogue is filtered by; null when the account has none. */
+  currentYear: number | null;
 }
 
 /**
@@ -29,6 +31,8 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
           name: data.user.full_name || data.user.email?.split("@")[0] || "Student",
           email: data.user.email ?? null,
           isGuest: false,
+          currentYear:
+            typeof data.user.current_year === "number" ? data.user.current_year : null,
         };
       }
     }
@@ -39,7 +43,12 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
   if (isLocalMode()) {
     const localUser = getLocalUser();
     if (localUser) {
-      return { name: localUser.full_name || "Student", email: localUser.email ?? null, isGuest: false };
+      return {
+        name: localUser.full_name || "Student",
+        email: localUser.email ?? null,
+        isGuest: false,
+        currentYear: typeof localUser.current_year === "number" ? localUser.current_year : null,
+      };
     }
     return null;
   }
@@ -49,10 +58,12 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
   try {
     const { data } = await supabase.auth.getUser();
     if (!data.user) return null;
+    const metaYear = data.user.user_metadata?.current_year;
     return {
       name: data.user.user_metadata?.full_name || data.user.email?.split("@")[0] || "Student",
       email: data.user.email ?? null,
       isGuest: false,
+      currentYear: typeof metaYear === "number" ? metaYear : null,
     };
   } catch {
     return null;
