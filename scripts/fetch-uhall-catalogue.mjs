@@ -226,11 +226,13 @@ async function readTimetableCodes(config) {
         for (const session of day?.[period] || []) {
           const title = String(session?.courseName || "").trim();
           const code = normaliseCode(session?.courseCode || "", parsed.programme);
-          if (!title || !code) continue;
+          // A session can carry a code and no course name. The code is real
+          // evidence, so it is kept with an empty title instead of dropped.
+          if (!code) continue;
           const byLevel = (index[parsed.programme] ??= {});
           const bySemester = (byLevel[parsed.level] ??= {});
           const entry = (bySemester[parsed.semester] ??= { byTitle: new Map(), all: [] });
-          if (!entry.byTitle.has(normTitle(title)))
+          if (title && !entry.byTitle.has(normTitle(title)))
             entry.byTitle.set(normTitle(title), { code, title });
           entry.all.push({ code, title });
           sessions += 1;
@@ -293,10 +295,23 @@ function resolveSemester(titles, entry) {
 
   for (const session of sessions) {
     if (used.has(session.code)) continue;
-    if (!session.title || normTitle(session.title) === normTitle(session.code)) continue;
+    // A timetabled code with no course name is still a course: keep the code
+    // and leave the title empty, since there is no name to record.
+    if (!session.title) {
+      out.push({ title: "", code: session.code });
+      used.add(session.code);
+      continue;
+    }
     // Some sessions are labelled with the code itself ("MN 1C 173") instead
-    // of a course name — that is a slot, not a course.
-    if (/^[A-Z]{2,4}\s*\d?[A-Z]?\s*\d{3}$/i.test(session.title)) continue;
+    // of a course name: there is a code but no name, so keep the code alone.
+    if (
+      normTitle(session.title) === normTitle(session.code) ||
+      /^[A-Z]{2,4}\s*\d?[A-Z]?\s*\d{3}$/i.test(session.title)
+    ) {
+      out.push({ title: "", code: session.code });
+      used.add(session.code);
+      continue;
+    }
     out.push({ title: session.title, code: session.code });
     used.add(session.code);
   }

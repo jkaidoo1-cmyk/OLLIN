@@ -88,6 +88,11 @@ export async function GET(request: NextRequest) {
 // POST — create a new program
 export async function POST(request: NextRequest) {
   try {
+    // Writes use the service-role client: the programme list is public to
+    // read, but only an admin may change it.
+    if (!(await getSessionAdmin(request))) {
+      return NextResponse.json({ error: "Admin access required" }, { status: 403 });
+    }
     // On a serverless host the file store is not durable, so a local-mode
     // request must not be routed to it — that is how deployed admin data
     // silently vanished.
@@ -201,6 +206,10 @@ export async function POST(request: NextRequest) {
 // Real: update the record in Supabase (keep course code fields in sync).
 export async function PATCH(request: NextRequest) {
   try {
+    // Same gate as create: only an admin may change a programme.
+    if (!(await getSessionAdmin(request))) {
+      return NextResponse.json({ error: "Admin access required" }, { status: 403 });
+    }
     // On a serverless host the file store is not durable, so a local-mode
     // request must not be routed to it — that is how deployed admin data
     // silently vanished.
@@ -286,6 +295,10 @@ export async function PATCH(request: NextRequest) {
 // DELETE — remove a program
 export async function DELETE(request: NextRequest) {
   try {
+    // Same gate as create: only an admin may delete a programme.
+    if (!(await getSessionAdmin(request))) {
+      return NextResponse.json({ error: "Admin access required" }, { status: 403 });
+    }
     // On a serverless host the file store is not durable, so a local-mode
     // request must not be routed to it — that is how deployed admin data
     // silently vanished.

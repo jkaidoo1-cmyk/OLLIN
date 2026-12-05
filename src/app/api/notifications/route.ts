@@ -114,13 +114,26 @@ export async function POST(request: NextRequest) {
     const title = String(body.title || "").slice(0, 200).trim();
     const message = String(body.message || "").slice(0, 2000).trim();
     const type = ["quiz", "result", "system"].includes(body.type) ? body.type : "system";
-    // Fan-out cap: a single request may notify at most 100 recipients, so a
-    // forged user_ids array can't turn this endpoint into a mail bomb that
-    // writes thousands of rows per call.
+    // Recipients are the caller, and only the caller — unless an admin asks
+    // for others. The endpoint used to deliver to any id in the body, so any
+    // signed-in student could (a) write notifications into another account
+    // and (b) have them read as an official system message.
     const MAX_RECIPIENTS = 100;
-    const userIds: string[] = Array.isArray(body.user_ids)
-      ? body.user_ids.map(String).slice(0, MAX_RECIPIENTS)
-      : [String(body.user_id || session.id)];
+    const requested: string[] = (
+      Array.isArray(body.user_ids)
+        ? body.user_ids.map(String)
+        : body.user_id
+          ? [String(body.user_id)]
+          : []
+    ).slice(0, MAX_RECIPIENTS);
+    const forSomeoneElse = requested.some((id) => id !== session.id);
+    if (forSomeoneElse && session.role !== "admin") {
+      return NextResponse.json(
+        { error: "You can only send notifications to yourself" },
+        { status: 403 }
+      );
+    }
+    const userIds: string[] = requested.length > 0 ? Array.from(new Set(requested)) : [session.id];
 
     if (!title) {
       return NextResponse.json({ error: "Title is required" }, { status: 400 });

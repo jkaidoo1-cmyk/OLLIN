@@ -189,9 +189,16 @@ function readHarvestedCourses() {
           const title = String(course?.title || "")
             .replace(/\s+/g, " ")
             .trim();
-          // A course without a published code is kept by name alone.
-          if (!title) continue;
-          rows.push({ programme, code: code || null, name: title, year, semester: term });
+          // A course without a published code is kept by name alone, and a
+          // timetabled code with no course name is kept by code alone.
+          if (!title && !code) continue;
+          rows.push({
+            programme,
+            code: code || null,
+            name: title || code,
+            year,
+            semester: term,
+          });
         }
       }
     }

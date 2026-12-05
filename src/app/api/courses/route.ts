@@ -100,6 +100,12 @@ export async function GET(request: NextRequest) {
 // POST — create a new course
 export async function POST(request: NextRequest) {
   try {
+    // Writes go through the service-role client, so the caller must be a real
+    // admin — the course list is public to read, but not to change.
+    const sessionAdmin = await getSessionAdmin(request);
+    if (!sessionAdmin) {
+      return NextResponse.json({ error: "Admin access required" }, { status: 403 });
+    }
     // On a serverless host the file store is not durable, so a local-mode
     // request must not be routed to it — that is how deployed admin data
     // silently vanished.
@@ -108,15 +114,15 @@ export async function POST(request: NextRequest) {
     const { code, name, description, department, program_id, year, semester } = body;
     const term = semester === 1 || semester === 2 ? semester : null;
 
-    if (!code || !code.trim()) {
-      return NextResponse.json({ error: "Course code is required" }, { status: 400 });
-    }
+    // The code is optional: the catalogue has rows the Uhall timetables list
+    // only by name, so an empty code is stored as null instead of rejected.
+    const cleanCode = typeof code === "string" && code.trim() ? code.trim().toUpperCase() : null;
     if (!name || !name.trim()) {
       return NextResponse.json({ error: "Course name is required" }, { status: 400 });
     }
 
     const coursePayload = {
-      code: code.trim(),
+      code: cleanCode,
       name: name.trim(),
       description: description || null,
       department: department || null,
@@ -137,7 +143,7 @@ export async function POST(request: NextRequest) {
       courses.push(newCourse);
       writeLocalCourses(courses);
       const admin = await getSessionAdmin(request);
-      await recordAdminAction(request, admin, "course.create", "course", newCourse.id, `Created course ${newCourse.code}`);
+      await recordAdminAction(request, admin, "course.create", "course", newCourse.id, `Created course ${newCourse.code || newCourse.name}`);
       return NextResponse.json({ course: newCourse });
     }
 
@@ -156,7 +162,7 @@ export async function POST(request: NextRequest) {
         const { data, error } = await admin
           .from("courses")
           .insert({
-            code: coursePayload.code.toUpperCase(),
+            code: coursePayload.code,
             name: coursePayload.name,
             description: coursePayload.description,
             department: coursePayload.department,
@@ -217,7 +223,7 @@ export async function POST(request: NextRequest) {
       );
     }
     const admin = await getSessionAdmin(request);
-    await recordAdminAction(request, admin, "course.create", "course", newCourse.id, `Created course ${newCourse.code}`);
+    await recordAdminAction(request, admin, "course.create", "course", newCourse.id, `Created course ${newCourse.code || newCourse.name}`);
     return NextResponse.json({ course: newCourse, fallback: true });
   } catch (error) {
     return NextResponse.json(
@@ -230,6 +236,11 @@ export async function POST(request: NextRequest) {
 // PATCH — update a course (code, name, program, year, etc.)
 export async function PATCH(request: NextRequest) {
   try {
+    // Same gate as create: only an admin may change the catalogue.
+    const sessionAdmin = await getSessionAdmin(request);
+    if (!sessionAdmin) {
+      return NextResponse.json({ error: "Admin access required" }, { status: 403 });
+    }
     // On a serverless host the file store is not durable, so a local-mode
     // request must not be routed to it — that is how deployed admin data
     // silently vanished.
@@ -243,7 +254,11 @@ export async function PATCH(request: NextRequest) {
       const idx = courses.findIndex((c: any) => c.id === id);
       if (idx < 0) return NextResponse.json({ error: "Course not found" }, { status: 404 });
       const course = courses[idx];
-      if (body.code) course.code = String(body.code).trim();
+      // An empty code clears it: code-less courses are valid rows.
+      if (body.code !== undefined) {
+        const next = String(body.code ?? "").trim();
+        course.code = next ? next : null;
+      }
       if (body.name) course.name = String(body.name).trim();
       if (body.description !== undefined) course.description = body.description || null;
       if (body.department !== undefined) course.department = body.department || null;
@@ -266,7 +281,10 @@ export async function PATCH(request: NextRequest) {
       const admin = await createAdminClient();
       if (admin) {
         const updates: Record<string, unknown> = {};
-        if (body.code) updates.code = String(body.code).trim().toUpperCase();
+        if (body.code !== undefined) {
+          const next = String(body.code ?? "").trim();
+          updates.code = next ? next.toUpperCase() : null;
+        }
         if (body.name) updates.name = String(body.name).trim();
         if (body.description !== undefined) updates.description = body.description || null;
         if (body.department !== undefined) updates.department = body.department || null;
@@ -311,6 +329,9 @@ export async function PATCH(request: NextRequest) {
     if (body.department !== undefined) course.department = body.department || null;
     if (body.program_id !== undefined) course.program_id = body.program_id || null;
     if (body.year !== undefined) course.year = body.year || null;
+    if (body.semester !== undefined) {
+      course.semester = body.semester === 1 || body.semester === 2 ? body.semester : null;
+    }
     course.updated_at = new Date().toISOString();
     writeLocalCourses(courses);
     const admin = await getSessionAdmin(request);
@@ -327,6 +348,11 @@ export async function PATCH(request: NextRequest) {
 // DELETE — remove a course
 export async function DELETE(request: NextRequest) {
   try {
+    // Same gate as create: only an admin may delete from the catalogue.
+    const sessionAdmin = await getSessionAdmin(request);
+    if (!sessionAdmin) {
+      return NextResponse.json({ error: "Admin access required" }, { status: 403 });
+    }
     // On a serverless host the file store is not durable, so a local-mode
     // request must not be routed to it — that is how deployed admin data
     // silently vanished.

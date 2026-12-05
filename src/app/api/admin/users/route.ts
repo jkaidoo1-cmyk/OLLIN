@@ -74,6 +74,14 @@ export async function GET(request: NextRequest) {
 // POST — create a new user account (admin only)
 export async function POST(request: NextRequest) {
   try {
+    // Every write below runs with the service-role key (account creation,
+    // profile/role updates, auth deletion). The caller must be an admin, and
+    // the check has to happen before any of it — it used to run only in the
+    // file-fallback branch, which let any caller escalate or delete accounts.
+    const adminGuard = await getSessionAdmin(request);
+    if (!adminGuard) {
+      return NextResponse.json({ error: "Admin access required" }, { status: 403 });
+    }
     const local = isLocalRequest(request);
     const body = await request.json();
     const { email, password, full_name, role, program_id } = body;
@@ -233,6 +241,14 @@ export async function POST(request: NextRequest) {
 // PATCH — update a user (name, role, program, or password reset) — admin only
 export async function PATCH(request: NextRequest) {
   try {
+    // Every write below runs with the service-role key (account creation,
+    // profile/role updates, auth deletion). The caller must be an admin, and
+    // the check has to happen before any of it — it used to run only in the
+    // file-fallback branch, which let any caller escalate or delete accounts.
+    const adminGuard = await getSessionAdmin(request);
+    if (!adminGuard) {
+      return NextResponse.json({ error: "Admin access required" }, { status: 403 });
+    }
     const local = isLocalRequest(request);
     const body = await request.json();
     const userId = body.id;
@@ -373,6 +389,14 @@ export async function PATCH(request: NextRequest) {
 // DELETE — remove a user (admin only)
 export async function DELETE(request: NextRequest) {
   try {
+    // Every write below runs with the service-role key (account creation,
+    // profile/role updates, auth deletion). The caller must be an admin, and
+    // the check has to happen before any of it — it used to run only in the
+    // file-fallback branch, which let any caller escalate or delete accounts.
+    const adminGuard = await getSessionAdmin(request);
+    if (!adminGuard) {
+      return NextResponse.json({ error: "Admin access required" }, { status: 403 });
+    }
     const local = isLocalRequest(request);
     const { searchParams } = new URL(request.url);
     const userId = searchParams.get("id");

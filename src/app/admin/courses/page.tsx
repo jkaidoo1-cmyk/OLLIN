@@ -188,20 +188,23 @@ export default function AdminCoursesPage() {
     e.preventDefault();
     setFormError("");
 
-    if (!formCode.trim() || !formName.trim()) {
-      setFormError("Code and name are required");
+    if (!formName.trim()) {
+      setFormError("Course name is required");
       return;
     }
 
     // A course code is globally unique, so the same code twice is the same
-    // course — refuse it before the request, including mid-flight.
+    // course — refuse it before the request, including mid-flight. Name-only
+    // rows (no code) skip the check.
     const code = formCode.trim().toLowerCase();
-    const clash =
-      courses.some((c) => (c.code || "").trim().toLowerCase() === code) ||
-      pending.some((a) => a.type === "add" && a.course.code.trim().toLowerCase() === code);
-    if (clash) {
-      setFormError(`${formCode.trim()} is already in the catalogue`);
-      return;
+    if (code) {
+      const clash =
+        courses.some((c) => (c.code || "").trim().toLowerCase() === code) ||
+        pending.some((a) => a.type === "add" && (a.course.code || "").trim().toLowerCase() === code);
+      if (clash) {
+        setFormError(`${formCode.trim()} is already in the catalogue`);
+        return;
+      }
     }
     if (!createLock.begin()) return;
 
@@ -244,8 +247,8 @@ export default function AdminCoursesPage() {
   const handleEditSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!editing) return;
-    if (!editing.code.trim() || !editing.name.trim()) {
-      setFormError("Code and name are required");
+    if (!editing.name.trim()) {
+      setFormError("Course name is required");
       return;
     }
     const updated: Course = {
@@ -418,8 +421,8 @@ export default function AdminCoursesPage() {
           <form onSubmit={handleEditSubmit} className="space-y-3">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-medium text-[#666] mb-1">Course code</label>
-                <input type="text" value={editing.code} onChange={(e) => setEditing({ ...editing, code: e.target.value })} required placeholder="e.g. CSC 101" className="input-field text-sm" />
+                <label className="block text-xs font-medium text-[#666] mb-1">Course code (optional)</label>
+                <input type="text" value={editing.code} onChange={(e) => setEditing({ ...editing, code: e.target.value })} placeholder="e.g. CSC 101 (leave blank if unknown)" className="input-field text-sm" />
               </div>
               <div>
                 <label className="block text-xs font-medium text-[#666] mb-1">Course name</label>
@@ -482,8 +485,8 @@ export default function AdminCoursesPage() {
           <form onSubmit={handleCreate} className="space-y-3">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-medium text-[#666] mb-1">Course code</label>
-                <input type="text" value={formCode} onChange={(e) => setFormCode(e.target.value)} required placeholder="e.g. CSC 101" className="input-field text-sm" />
+                <label className="block text-xs font-medium text-[#666] mb-1">Course code (optional)</label>
+                <input type="text" value={formCode} onChange={(e) => setFormCode(e.target.value)} placeholder="e.g. CSC 101 (leave blank if unknown)" className="input-field text-sm" />
               </div>
               <div>
                 <label className="block text-xs font-medium text-[#666] mb-1">Course name</label>
@@ -608,7 +611,7 @@ export default function AdminCoursesPage() {
                         <button
                           onClick={(e) => { e.stopPropagation(); setEditing({
                             course,
-                            code: course.code,
+                            code: course.code || "",
                             name: course.name,
                             dept: course.department || "",
                             desc: course.description || "",
@@ -618,11 +621,11 @@ export default function AdminCoursesPage() {
                           }); }}
                           className="p-2 min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded hover:bg-amber-50 text-[#999] hover:text-amber-600 transition-colors"
                           title="Edit course"
-                          aria-label={`Edit ${course.code}`}
+                          aria-label={`Edit ${course.code || course.name}`}
                         >
                           <Pen className="w-3.5 h-3.5" />
                         </button>
-                        <button onClick={(e) => { e.stopPropagation(); handleDelete(course.id); }} className="p-2 min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded hover:bg-red-50 text-[#999] hover:text-red-500 transition-colors" title="Delete course" aria-label={`Delete ${course.code}`}>
+                        <button onClick={(e) => { e.stopPropagation(); handleDelete(course.id); }} className="p-2 min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded hover:bg-red-50 text-[#999] hover:text-red-500 transition-colors" title="Delete course" aria-label={`Delete ${course.code || course.name}`}>
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
                         {isExpanded ? <ChevronUp className="w-4 h-4 text-[#999]" /> : <ChevronDown className="w-4 h-4 text-[#999]" />}
