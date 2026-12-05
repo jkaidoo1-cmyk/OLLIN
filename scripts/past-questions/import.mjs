@@ -189,13 +189,16 @@ function classesFor(folder, year, courses, paperTexts) {
     if (folderNumerals.size && !courseNumerals.size) score *= 0.8;
     if (!best || score > best.score) best = { course, score };
   }
-  if (!best || best.score < 0.6) {
+  // The archive uses shorter names than the catalogue ("Psychology" for
+  // "General Psychology", "Thermodynamics" for "Chemical Thermodynamics").
+  // A weak match is still reported as weak so a wrong one can be spotted.
+  if (!best || best.score < 0.5) {
     return { subject: null, matchedBy: null, rows: [], best: best?.score ?? 0 };
   }
   const name = best.course.name;
   return {
     subject: name,
-    matchedBy: "title",
+    matchedBy: best.score >= 0.6 ? "title" : "title-weak",
     score: best.score,
     rows: courses.filter(
       (c) => (c.year ?? null) === year && similarity(c.name, name) >= 0.95
