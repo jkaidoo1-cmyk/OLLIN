@@ -164,15 +164,12 @@ function classesFor(folder, year, courses, paperTexts) {
     // The code names the subject; other programmes' copies carry their own
     // prefix, so match by title among the same year.
     const name = byCode[0].name;
-    return {
-      subject: name,
-      matchedBy: "code",
-      rows: courses.filter(
-        (c) =>
-          (c.year ?? null) === year &&
-          similarity(c.name, name) >= 0.75
-      ),
-    };
+    const rows = courses.filter(
+      (c) => (c.year ?? null) === year && similarity(name, c.name) >= 0.75
+    );
+    // A code printed on the paper can name a course the catalogue places in
+    // another year; fall through to the title match rather than report none.
+    if (rows.length) return { subject: name, matchedBy: "code", rows };
   }
 
   const folderNumerals = numerals(new Set(words(folder)));
@@ -194,16 +191,33 @@ function classesFor(folder, year, courses, paperTexts) {
   // The archive uses shorter names than the catalogue ("Psychology" for
   // "General Psychology", "Thermodynamics" for "Chemical Thermodynamics").
   // A weak match is still reported as weak so a wrong one can be spotted.
+  // The archive files a course under the level it is sat in, which is not
+  // always the year the catalogue records ("Research Methods and Ethics in
+  // Science" is listed at year 3). Look outside the year, but only accept a
+  // strong match there.
+  let otherYear = false;
   if (!best || best.score < 0.5) {
-    return { subject: null, matchedBy: null, rows: [], best: best?.score ?? 0 };
+    for (const course of courses) {
+      if ((course.year ?? null) === year) continue;
+      const score = similarity(folder, course.name);
+      if (score >= 0.6 && (!best || score > best.score)) {
+        best = { course, score };
+        otherYear = true;
+      }
+    }
+    if (!best || best.score < 0.6) {
+      return { subject: null, matchedBy: null, rows: [], best: best?.score ?? 0 };
+    }
   }
   const name = best.course.name;
+  // Every class of the subject lives in the year the catalogue gives it.
+  const targetYear = otherYear ? (best.course.year ?? null) : year;
   return {
     subject: name,
-    matchedBy: best.score >= 0.6 ? "title" : "title-weak",
+    matchedBy: otherYear ? "title-other-year" : best.score >= 0.6 ? "title" : "title-weak",
     score: best.score,
     rows: courses.filter(
-      (c) => (c.year ?? null) === year && similarity(name, c.name) >= 0.95
+      (c) => (c.year ?? null) === targetYear && similarity(name, c.name) >= 0.95
     ),
   };
 }
