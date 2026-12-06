@@ -1246,7 +1246,7 @@ export default function CreateQuizPage() {
                               <textarea
                                 value={q.correctAnswer}
                                 onChange={(e) => updateQuestion(idx, "correctAnswer", e.target.value)}
-                                placeholder="A full-credit answer — the AI marks student answers by closeness to this."
+                                placeholder="A full-credit answer — student answers are marked by closeness to this."
                                 rows={4}
                                 className="input-field text-xs w-full resize-y mb-2"
                               />
@@ -1254,7 +1254,7 @@ export default function CreateQuizPage() {
                               <textarea
                                 value={q.explanation}
                                 onChange={(e) => updateQuestion(idx, "explanation", e.target.value)}
-                                placeholder="Key points a good answer should cover — the AI uses these to explain the mark."
+                                placeholder="Key points a good answer should cover — these explain the mark."
                                 rows={3}
                                 className="input-field text-xs w-full resize-y"
                               />
@@ -1352,7 +1352,7 @@ export default function CreateQuizPage() {
                                   {cleanText(q.correctAnswer || "—")}
                                 </span>
                               </p>
-                              <p className="text-[10px] text-[#999] mt-0.5">Marked by AI against this answer</p>
+                              <p className="text-[10px] text-[#999] mt-0.5">Student answers are marked against this</p>
                             </div>
                           )}
                           {q.figure && <QuestionFigure figure={q.figure} />}

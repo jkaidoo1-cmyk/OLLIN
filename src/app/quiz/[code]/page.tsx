@@ -508,7 +508,7 @@ export default function QuizPage() {
     // student at the local copy instead.
     if (offline && hasTheory) {
       toast.error(
-        "You're offline, so this paper can't be submitted — theory answers have to be marked by AI. Save your answers for later."
+        "You're offline, so this paper can't be submitted — theory answers are marked when you're back online. Save your answers for later."
       );
       return;
     }
@@ -1035,11 +1035,6 @@ export default function QuizPage() {
               <p className="text-sm text-[var(--ink-muted)]">
                 {results.correct} out of {results.total} correct
               </p>
-              {hasTheory && (
-                <p className="text-xs text-[var(--ink-muted)] mt-1">
-                  Theory answers were marked by AI against the model answer.
-                </p>
-              )}
               {isGuest && (
                 <p className="text-xs text-[#999] mt-2">
                   Your results were not saved. Log in to track your progress.
@@ -1135,7 +1130,7 @@ export default function QuizPage() {
                           <div className="mt-2 rounded border border-[#cfe3d7] bg-[#f5f9f7] p-3 space-y-2">
                             <div className="flex items-center justify-between gap-2 text-xs">
                               <span className="font-semibold text-[#0d6b3d]">
-                                {mark.graded ? "Marked by AI" : "Awaiting review"}
+                                {mark.graded ? "Marked" : "Awaiting review"}
                               </span>
                               {mark.graded && (
                                 <span className="text-[#666] tabular-nums">
@@ -1274,7 +1269,7 @@ export default function QuizPage() {
                 <WifiOff className="w-4 h-4 shrink-0" /> You&apos;re offline
               </p>
               <p className="text-xs text-[#7a4b00] mt-1">
-                This paper contains theory questions, which the AI marks when you submit — so it
+                This paper contains theory questions, which are marked when you submit — so it
                 can&apos;t be handed in until you&apos;re back online. Your answers can be saved on
                 this device and submitted later.
               </p>
@@ -1354,7 +1349,7 @@ export default function QuizPage() {
                     className="input-field w-full text-[15px] sm:text-sm resize-y"
                   />
                   <div className="flex items-center justify-between text-[10px] text-[var(--ink-faint)] mt-1">
-                    <span>Theory answer · marked by AI against the model answer</span>
+                    <span>Theory answer</span>
                     <span className="tabular-nums">{(answers[q.id] || "").length}/4000</span>
                   </div>
                   <AnswerPhotoField

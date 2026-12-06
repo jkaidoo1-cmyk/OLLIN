@@ -111,7 +111,7 @@ export default function AdminSettingsPage() {
   const handleRemoveKey = async (id: string) => {
     const ok = await confirmDialog({
       title: "Remove this API key?",
-      body: "AI question generation will fall back to your remaining keys.",
+      body: "Question generation will fall back to your remaining keys.",
       confirmLabel: "Remove key",
       tone: "danger",
     });

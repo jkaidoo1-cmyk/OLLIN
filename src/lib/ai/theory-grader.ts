@@ -140,14 +140,14 @@ Marking rules:
 - missedPoints: the expected points it omitted (short phrases, [] if none).
 - feedback: 1–3 sentences addressed to the student — what was right and the single most important thing missing. No marks breakdown, no praise padding.
 - explanation: the full explanation of the correct answer. Explain the reasoning, not just the conclusion.
-- steps: 3–7 ordered steps showing how to arrive at the correct answer, each one short sentence. These teach the method, so they must be specific to this question.
-- Every answer needs all fields. Never return an empty explanation or an empty steps array.
+- steps: ordered working that arrives at the correct answer, each one a short sentence, and only when the question genuinely has a procedure — a calculation, a derivation, a proof, a sequence of events, or a multi-step argument. A question that asks what something is, what it means or to state a fact has no method behind it, so return an empty array for it. Never pad a definition or a one-line answer with invented steps.
+- Every answer needs all fields except steps, which may be empty. Never return an empty explanation.
 
 Answers to mark:
 ${blocks}
 
 JSON only, in this exact shape (one entry per question, same order):
-{"results":[{"id":"","closeness":0,"matchedPoints":[""],"missedPoints":[""],"feedback":"","explanation":"","steps":[""]}]}`;
+{"results":[{"id":"","closeness":0,"matchedPoints":[""],"missedPoints":[""],"feedback":"","explanation":"","steps":[]}]}`;
 }
 
 /** Extract the first JSON object from a model reply (handles fences/thinking). */

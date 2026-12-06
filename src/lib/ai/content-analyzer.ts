@@ -299,16 +299,16 @@ export async function analyzeAndGenerate(
     // Network/timeout failures are infrastructure problems, not bad material —
     // say so plainly instead of a generic "generation failed".
     if (msg.includes("timed out") || msg.includes("aborted") || msg.includes("timeout")) {
-      throw new Error("The AI service took too long to respond. Please try again.");
+      throw new Error("The request took too long. Please try again.");
     }
     if (
       msg.includes("fetch failed") || msg.includes("econn") ||
       msg.includes("enotfound") || msg.includes("network")
     ) {
-      throw new Error("Could not reach the AI service from the server. Please try again in a moment.");
+      throw new Error("Could not reach the service from the server. Please try again in a moment.");
     }
     if (msg.includes("503") || msg.includes("unavailable") || msg.includes("high demand") || msg.includes("overloaded")) {
-      throw new Error("The AI service is busy right now. Please try again in a minute.");
+      throw new Error("The service is busy right now. Please try again in a minute.");
     }
     if (msg.includes("rate") || msg.includes("429") || msg.includes("limit")) {
       throw new Error("Too many requests. Please wait a moment and try again.");
@@ -387,16 +387,16 @@ export async function extractFromExam(
     // Network/timeout failures are infrastructure problems, not bad material —
     // say so plainly instead of a generic "generation failed".
     if (msg.includes("timed out") || msg.includes("aborted") || msg.includes("timeout")) {
-      throw new Error("The AI service took too long to respond. Please try again.");
+      throw new Error("The request took too long. Please try again.");
     }
     if (
       msg.includes("fetch failed") || msg.includes("econn") ||
       msg.includes("enotfound") || msg.includes("network")
     ) {
-      throw new Error("Could not reach the AI service from the server. Please try again in a moment.");
+      throw new Error("Could not reach the service from the server. Please try again in a moment.");
     }
     if (msg.includes("503") || msg.includes("unavailable") || msg.includes("high demand") || msg.includes("overloaded")) {
-      throw new Error("The AI service is busy right now. Please try again in a minute.");
+      throw new Error("The service is busy right now. Please try again in a minute.");
     }
     if (msg.includes("rate") || msg.includes("429") || msg.includes("limit")) {
       throw new Error("Too many requests. Please wait a moment and try again.");
