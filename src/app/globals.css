@@ -176,6 +176,16 @@ a:hover { text-decoration: none; }
   padding-right: 1.15rem;
 }
 
+/* On a desktop (or a wide PWA window) the 560px phone column leaves most of
+   the screen empty, which reads as a broken layout. Widen the column so the
+   app uses the available width instead of floating in the middle. */
+@media (min-width: 768px) {
+  .app-column { max-width: 760px; }
+}
+@media (min-width: 1200px) {
+  .app-column { max-width: 960px; }
+}
+
 .app-topbar {
   position: sticky;
   top: 0;
@@ -584,6 +594,13 @@ a:hover { text-decoration: none; }
     overflow: visible;
   }
   .bottom-nav-inner { height: 66px; border-radius: 22px; }
+}
+
+@media (min-width: 768px) {
+  .bottom-nav { max-width: 740px; }
+}
+@media (min-width: 1200px) {
+  .bottom-nav { max-width: 940px; }
 }
 
 /* ─── Inputs ───────────────────────────────────────── */

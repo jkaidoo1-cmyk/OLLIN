@@ -4,13 +4,13 @@ import { ToastProvider, ConfirmProvider } from "@/components/ui/toast";
 import { PerfProbe } from "@/components/PerfProbe";
 
 export const metadata: Metadata = {
-  title: "OLLIN – Quiz Platform",
+  title: "OLLIN",
   description:
     "Create, share, and take quizzes built from your course materials. Track performance across your courses — built for students, by students.",
   keywords: ["quiz", "learning", "education", "study", "flashcards"],
   authors: [{ name: "OLLIN" }],
   openGraph: {
-    title: "OLLIN – Quiz Platform",
+    title: "OLLIN",
     description: "Turn your study material into a quiz and share it in seconds.",
     type: "website",
   },

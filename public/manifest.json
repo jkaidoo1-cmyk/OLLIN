@@ -1,11 +1,10 @@
 {
-  "name": "OLLIN – Quiz Platform",
+  "name": "OLLIN",
   "short_name": "OLLIN",
   "description": "Create, share, and take quizzes built from your course materials.",
   "start_url": "/dashboard",
   "scope": "/",
   "display": "standalone",
-  "orientation": "portrait",
   "background_color": "#f4f8f5",
   "theme_color": "#f4f8f5",
   "icons": [
