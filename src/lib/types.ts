@@ -121,6 +121,8 @@ export interface QuizAttempt {
   marks_total: number;
   status: "in_progress" | "completed" | "timed_out" | "abandoned";
   created_at: string;
+  /** Photos of working the student attached, keyed by question id (data URLs). */
+  answer_images?: Record<string, string> | null;
 }
 
 export interface AttemptAnswer {

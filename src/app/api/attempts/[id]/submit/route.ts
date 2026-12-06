@@ -15,6 +15,10 @@ import { keepAliveResponse } from "@/lib/keep-alive";
 // last — the handler streams through keepAliveResponse for that reason.
 export const maxDuration = 60;
 
+/** Cap on attached working photos per attempt, and on one data URL's size. */
+const MAX_PHOTO_ANSWERS = 20;
+const MAX_PHOTO_LENGTH = 2_000_000;
+
 /** Map a stored answer key to the option index when it is option text. */
 function answerKeyFor(question: { correct_answer?: unknown; options?: unknown }): string {
   const raw = String(question.correct_answer ?? "");
@@ -271,6 +275,20 @@ async function handleSubmit(
     const questionMap = new Map<string, any>();
     for (const q of questions) questionMap.set(q.id, q);
 
+    // Photos of working, keyed by question id. Only an image data URL that
+    // belongs to a question in this quiz is kept — the same body is where a
+    // caller could otherwise push arbitrary strings into the answer store.
+    const photoAnswers: Record<string, string> = {};
+    if (body.answer_images && typeof body.answer_images === "object" && !Array.isArray(body.answer_images)) {
+      for (const [qid, value] of Object.entries(body.answer_images as Record<string, unknown>)) {
+        if (Object.keys(photoAnswers).length >= MAX_PHOTO_ANSWERS) break;
+        if (!questionMap.has(qid)) continue;
+        if (typeof value !== "string" || !value.startsWith("data:image/")) continue;
+        if (value.length > MAX_PHOTO_LENGTH) continue;
+        photoAnswers[qid] = value;
+      }
+    }
+
     // Grade EVERY question in the quiz, not just the ones the client sent.
     // Grading only the submitted answers let a caller post a single correct
     // answer and be awarded 100%.
@@ -437,6 +455,7 @@ async function handleSubmit(
       marks_total: marksTotal,
       status: "completed",
       created_at: now,
+      answer_images: Object.keys(photoAnswers).length > 0 ? photoAnswers : undefined,
     };
 
     // Practice: return the graded result and stop. Nothing is stored, so the
@@ -486,13 +505,24 @@ async function handleSubmit(
         }
 
         if (graded.length > 0) {
-          const inserts = graded.map((g) => ({
-            attempt_id: attemptId,
-            question_id: g.question_id,
-            selected_answer: g.selected_answer,
-            is_correct: g.is_correct,
-            marks_awarded: g.marks_awarded,
-          }));
+          const inserts = [
+            ...graded.map((g) => ({
+              attempt_id: attemptId,
+              question_id: g.question_id,
+              selected_answer: g.selected_answer,
+              is_correct: g.is_correct,
+              marks_awarded: g.marks_awarded,
+            })),
+            // Photos ride in the answer rows, namespaced so grading and the
+            // answer list keep treating them as attachments rather than text.
+            ...Object.entries(photoAnswers).map(([qid, dataUrl]) => ({
+              attempt_id: attemptId,
+              question_id: `photo:${qid}`,
+              selected_answer: dataUrl,
+              is_correct: null,
+              marks_awarded: 0,
+            })),
+          ];
           await admin.from("attempt_answers").upsert(inserts, {
             onConflict: "attempt_id,question_id",
           });

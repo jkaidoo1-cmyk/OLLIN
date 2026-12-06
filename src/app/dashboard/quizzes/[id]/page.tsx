@@ -35,6 +35,8 @@ interface AttemptWithAnswers extends QuizAttempt {
   // Server-side attempts store selections as a record instead (no grading
   // data), so correctness is recomputed against the creator's questions.
   answers?: Record<string, string | null> | null;
+  /** Photos of working attached to written answers, keyed by question id. */
+  answer_images?: Record<string, string> | null;
 }
 
 export default function QuizDetailPage() {
@@ -476,11 +478,24 @@ export default function QuizDetailPage() {
                     </div>
                   </button>
 
-                  {isExpanded && attempt.attempt_answers && (
+                  {isExpanded && attempt.attempt_answers && (() => {
+                    // Photos live either on the attempt row (file store) or as
+                    // "photo:<questionId>" answer rows (database).
+                    const photos = new Map<string, string>();
+                    for (const [qid, photo] of Object.entries(attempt.answer_images ?? {})) {
+                      if (photo) photos.set(qid, photo);
+                    }
+                    for (const aa of attempt.attempt_answers) {
+                      if (aa.question_id.startsWith("photo:") && aa.selected_answer) {
+                        photos.set(aa.question_id.slice(6), aa.selected_answer);
+                      }
+                    }
+                    return (
                     <div className="px-6 pb-4 pt-2 bg-slate-50/50 border-t" >
                       <div className="space-y-2">
-                        {attempt.attempt_answers.map((aa, idx) => {
+                        {attempt.attempt_answers.filter((aa) => !aa.question_id.startsWith("photo:")).map((aa, idx) => {
                           const q = questions.find((q) => q.id === aa.question_id);
+                          const photo = photos.get(aa.question_id);
                           return (
                             <div
                               key={idx}
@@ -494,13 +509,24 @@ export default function QuizDetailPage() {
                                 <p className="mt-0.5 opacity-80">
                                   Answered: {formatAnswer(q, aa.selected_answer)}
                                 </p>
+                                {photo && (
+                                  <a href={photo} target="_blank" rel="noreferrer" className="block mt-2">
+                                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                                    <img
+                                      src={photo}
+                                      alt="The student's attached working"
+                                      className="max-h-56 rounded-lg border border-black/10 bg-white"
+                                    />
+                                  </a>
+                                )}
                               </div>
                             </div>
                           );
                         })}
                       </div>
                     </div>
-                  )}
+                    );
+                  })()}
                 </div>
               );
             })}

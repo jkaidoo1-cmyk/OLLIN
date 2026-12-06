@@ -7,7 +7,7 @@ import { createClient } from "@/lib/supabase/client";
 import { isLocalMode, getLocalQuizByCode, getLocalQuestions, getLocalUser } from "@/lib/local";
 import { getCurrentUser } from "@/lib/current-user";
 import { Quiz, Question, QuizAttempt } from "@/lib/types";
-import { Clock, Send, CheckCircle, AlertCircle, User, WifiOff, Save } from "lucide-react";
+import { Clock, Send, CheckCircle, AlertCircle, User, WifiOff, Save, Camera, X } from "lucide-react";
 import { BrandMark, BrandSpinner } from "@/components/Logo";
 import { QuestionFigure } from "@/components/QuestionFigure";
 import { groupQuestions, printsContext } from "@/lib/question-groups";
@@ -116,6 +116,9 @@ export default function QuizPage() {
 
 
   const [answers, setAnswers] = useState<Record<string, string>>({});
+  // Photos of a written answer's working, keyed by question id. Sent once with
+  // the submission — they are part of the attempt, not a separate draft.
+  const [answerImages, setAnswerImages] = useState<Record<string, string>>({});
   // The countdown lives inside <Countdown>, which owns its own ticking state.
   // Keeping it here re-rendered every question card (and its figure) once a
   // second for the whole quiz. Only the deadline is needed here, and only to
@@ -144,6 +147,30 @@ export default function QuizPage() {
   // Server-trusted attempt start: the moment the quiz UI was joined.
   const joinedAtRef = useRef<string | null>(null);
   const toast = useToast();
+
+  // One place to attach/remove a working photo, shared by every written type.
+  const pickAnswerPhoto = async (questionId: string, file: File | null | undefined) => {
+    if (!file) return;
+    try {
+      const photo = await compressAnswerPhoto(file);
+      // Checked here as well so an oversized photo says so, rather than being
+      // silently dropped when the submission is stored.
+      if (photo.length > 2_000_000) {
+        toast.error("That photo is too large — take it again a little closer.");
+        return;
+      }
+      setAnswerImages((prev) => ({ ...prev, [questionId]: photo }));
+    } catch {
+      toast.error("That photo couldn't be read. Try another one.");
+    }
+  };
+
+  const removeAnswerPhoto = (questionId: string) =>
+    setAnswerImages((prev) => {
+      const next = { ...prev };
+      delete next[questionId];
+      return next;
+    });
 
   const offline = useOffline();
 
@@ -591,6 +618,7 @@ export default function QuizPage() {
             question_id: q.id,
             selected_answer: answers[q.id] || "",
           })),
+          answer_images: answerImages,
         }),
       });
       // Theory marking streams through the keep-alive envelope: the request
@@ -1329,6 +1357,11 @@ export default function QuizPage() {
                     <span>Theory answer · marked by AI against the model answer</span>
                     <span className="tabular-nums">{(answers[q.id] || "").length}/4000</span>
                   </div>
+                  <AnswerPhotoField
+                    photo={answerImages[q.id]}
+                    onPick={(file) => pickAnswerPhoto(q.id, file)}
+                    onRemove={() => removeAnswerPhoto(q.id)}
+                  />
                 </div>
               ) : q.question_type === "short_answer" || q.question_type === "fill_blank" ? (
                 <div className="sm:ml-9">
@@ -1340,6 +1373,11 @@ export default function QuizPage() {
                     aria-label={`Answer for question ${idx + 1}`}
                     autoComplete="off"
                     className="input-field w-full min-h-[44px] text-[15px] sm:text-sm"
+                  />
+                  <AnswerPhotoField
+                    photo={answerImages[q.id]}
+                    onPick={(file) => pickAnswerPhoto(q.id, file)}
+                    onRemove={() => removeAnswerPhoto(q.id)}
                   />
                 </div>
               ) : q.options && q.options.length > 0 ? (
@@ -1436,4 +1474,74 @@ export default function QuizPage() {
       </main>
     </div>
   );
+}
+
+/**
+ * Attach a photo of working to a written answer. On phones the capture hint
+ * opens the camera; elsewhere it is a normal picture picker.
+ */
+function AnswerPhotoField({
+  photo,
+  onPick,
+  onRemove,
+}: {
+  photo?: string;
+  onPick: (file: File | null | undefined) => void | Promise<void>;
+  onRemove: () => void;
+}) {
+  return (
+    <div className="mt-2 flex items-center gap-2 flex-wrap">
+      <label className="inline-flex items-center gap-1.5 px-3 min-h-[44px] rounded-lg border border-[#e0e0e0] bg-white text-xs font-medium text-[#333] cursor-pointer transition-colors hover:border-[#006633] hover:text-[#006633]">
+        <Camera className="w-3.5 h-3.5" aria-hidden />
+        {photo ? "Replace photo" : "Add a photo of your working"}
+        <input
+          type="file"
+          accept="image/*"
+          capture="environment"
+          className="sr-only"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            // Reset so picking the same file twice still fires a change.
+            e.currentTarget.value = "";
+            void onPick(file);
+          }}
+        />
+      </label>
+      {photo && (
+        <span className="relative inline-flex">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={photo}
+            alt="The photo attached to this answer"
+            className="h-12 w-12 rounded-md object-cover border border-[#e0e0e0]"
+          />
+          <button
+            type="button"
+            onClick={onRemove}
+            aria-label="Remove the attached photo"
+            className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-white border border-[#e0e0e0] text-[#666] flex items-center justify-center"
+          >
+            <X className="w-3 h-3" />
+          </button>
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** Shrink a camera photo to a shareable JPEG — full-size images are far too large to submit. */
+async function compressAnswerPhoto(file: File, maxSide = 1600, quality = 0.82): Promise<string> {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Canvas unavailable");
+  // JPEG has no alpha channel; a transparent PNG would otherwise turn black.
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close?.();
+  return canvas.toDataURL("image/jpeg", quality);
 }
