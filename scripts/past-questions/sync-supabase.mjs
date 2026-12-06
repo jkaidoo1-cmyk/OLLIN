@@ -20,6 +20,8 @@
  *   node scripts/past-questions/sync-supabase.mjs --dry-run
  *   node scripts/past-questions/sync-supabase.mjs
  *   node scripts/past-questions/sync-supabase.mjs --local   (link quizzes in the file store only)
+ *   node scripts/past-questions/sync-supabase.mjs --create-courses  (add catalogue rows first)
+ *   node scripts/past-questions/sync-supabase.mjs --links-only      (re-link, no quiz/question writes)
  */
 
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
@@ -30,6 +32,10 @@ import { createClient } from "@supabase/supabase-js";
 const ROOT = process.cwd();
 const DRY_RUN = process.argv.includes("--dry-run");
 const LOCAL_ONLY = process.argv.includes("--local");
+/** Add catalogue rows the local store has and the database lacks. */
+const CREATE_COURSES = process.argv.includes("--create-courses");
+/** Skip the quizzes/questions writes and only refresh the course links. */
+const LINKS_ONLY = process.argv.includes("--links-only");
 const QUIZ_CHUNK = 100;
 const QUESTION_CHUNK = 50;
 
@@ -112,6 +118,17 @@ function uuidFrom(seed) {
   return `${v.slice(0, 8)}-${v.slice(8, 12)}-${v.slice(12, 16)}-${v.slice(16, 20)}-${v.slice(20, 32)}`;
 }
 
+/** Read every row: PostgREST returns at most 1000 per request by default. */
+async function fetchAll(db, table, columns) {
+  const rows = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await db.from(table).select(columns).range(from, from + 999);
+    if (error) throw new Error(`${table}: ${error.message}`);
+    rows.push(...(data || []));
+    if (!data || data.length < 1000) return rows;
+  }
+}
+
 /** One write, retried — this network drops requests mid-run. */
 async function upsert(db, table, rows, options, label) {
   for (let attempt = 1; attempt <= 4; attempt += 1) {
@@ -170,20 +187,77 @@ async function main() {
   const localPrograms = readJson(".ollin-programs.json");
   const programCodeById = new Map(localPrograms.map((p) => [p.id, p.code]));
 
-  const { data: remoteCourses, error: courseError } = await db
-    .from("courses")
-    .select("id,program_id,name,year,semester");
-  if (courseError) throw new Error(`courses: ${courseError.message}`);
+  const remoteCourses = await fetchAll(db, "courses", "id,program_id,name,year,semester");
   const courseKey = (programId, name, year, semester) =>
     `${programId || ""}|${normName(name)}|${year ?? ""}|${semester ?? ""}`;
-  const courseIndex = new Map();
-  for (const course of remoteCourses || []) {
-    const key2 = courseKey(course.program_id, course.name, course.year, course.semester);
-    const bucket = courseIndex.get(key2) || [];
-    bucket.push(course.id);
-    courseIndex.set(key2, bucket);
-  }
   const localCourseById = new Map(localCourses.map((c) => [c.id, c]));
+  const courseProgramId = (course) => {
+    const code = String(programCodeById.get(course.program_id) || "").toUpperCase();
+    return code ? programIdByCode.get(code) || null : null;
+  };
+
+  const courseIndex = new Map();
+  const indexCourses = (rows) => {
+    courseIndex.clear();
+    for (const course of rows) {
+      const key2 = courseKey(course.program_id, course.name, course.year, course.semester);
+      const bucket = courseIndex.get(key2) || [];
+      bucket.push(course.id);
+      courseIndex.set(key2, bucket);
+    }
+  };
+  indexCourses(remoteCourses || []);
+
+  // A quiz can only sit under a course that exists in the database. The local
+  // catalogue has courses the deployed one is missing, so --create-courses
+  // copies exactly those rows across (id derived from the combination, so a
+  // re-run replaces rather than duplicates).
+  if (CREATE_COURSES) {
+    const missing = new Map();
+    for (const quiz of quizzes) {
+      const local = quiz.course_id ? localCourseById.get(quiz.course_id) : null;
+      if (!local) continue;
+      const programId = courseProgramId(local);
+      if (!programId) continue;
+      const key2 = courseKey(programId, local.name, local.year, local.semester);
+      if (courseIndex.get(key2)?.length) continue;
+      if (!missing.has(key2)) {
+        missing.set(
+          key2,
+          pick(
+            {
+              id: uuidFrom(`course:${key2}`),
+              // Course codes are unique in the database but repeated across
+              // programmes in the local catalogue, so a created row has none.
+              code: null,
+              name: local.name,
+              description: local.description ?? null,
+              department: local.department ?? null,
+              program_id: programId,
+              year: local.year ?? null,
+              semester: local.semester ?? null,
+              created_by: null,
+              created_at: local.created_at ?? new Date().toISOString(),
+              updated_at: new Date().toISOString(),
+            },
+            [
+              "id", "code", "name", "description", "department", "program_id",
+              "year", "semester", "created_by", "created_at", "updated_at",
+            ]
+          )
+        );
+      }
+    }
+    console.log(`courses to create: ${missing.size}`);
+    if (!DRY_RUN && missing.size > 0) {
+      for (const row of missing.values()) {
+        await upsert(db, "courses", row, { onConflict: "id" }, `course ${row.name}`);
+      }
+    }
+    if (!DRY_RUN) {
+      indexCourses(await fetchAll(db, "courses", "id,program_id,name,year,semester"));
+    }
+  }
 
   const unresolved = [];
   const quizRows = quizzes.map((quiz) => {
@@ -198,7 +272,9 @@ async function main() {
             courseKey(programId, localCourse.name, localCourse.year, localCourse.semester)
           ) || []
         : [];
-      if (candidates.length === 1) courseId = candidates[0];
+      // Duplicate catalogue rows for the same programme, course and term are
+      // interchangeable here — any one of them is the right class.
+      if (candidates.length > 0) courseId = candidates[0];
       else {
         unresolved.push({
           programme: String(programCodeById.get(localCourse.program_id) || "?"),
@@ -250,10 +326,12 @@ async function main() {
     return;
   }
 
-  for (let i = 0; i < quizRows.length; i += QUIZ_CHUNK) {
-    const chunk = quizRows.slice(i, i + QUIZ_CHUNK);
-    await upsert(db, "quizzes", chunk, { onConflict: "id" }, `quizzes ${i}`);
-    console.log(`quizzes ${i + chunk.length}/${quizRows.length}`);
+  if (!LINKS_ONLY) {
+    for (let i = 0; i < quizRows.length; i += QUIZ_CHUNK) {
+      const chunk = quizRows.slice(i, i + QUIZ_CHUNK);
+      await upsert(db, "quizzes", chunk, { onConflict: "id" }, `quizzes ${i}`);
+      console.log(`quizzes ${i + chunk.length}/${quizRows.length}`);
+    }
   }
 
   for (let i = 0; i < links.length; i += QUIZ_CHUNK) {
@@ -268,7 +346,7 @@ async function main() {
   }
   console.log(`links stored: ${links.length}`);
 
-  for (let i = 0; i < questionRows.length; i += QUESTION_CHUNK) {
+  for (let i = 0; !LINKS_ONLY && i < questionRows.length; i += QUESTION_CHUNK) {
     const chunk = questionRows.slice(i, i + QUESTION_CHUNK);
     await upsert(db, "questions", chunk, { onConflict: "id" }, `questions ${i}`);
     if ((i / QUESTION_CHUNK) % 20 === 0) console.log(`questions ${i + chunk.length}/${questionRows.length}`);
