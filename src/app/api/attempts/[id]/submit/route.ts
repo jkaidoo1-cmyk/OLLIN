@@ -458,20 +458,6 @@ async function handleSubmit(
       answer_images: Object.keys(photoAnswers).length > 0 ? photoAnswers : undefined,
     };
 
-    // Practice: return the graded result and stop. Nothing is stored, so the
-    // attempt never reaches the creator's roster or their notifications.
-    if (practice) {
-      return NextResponse.json({
-        attempt,
-        answers: graded,
-        answer_key,
-        explanations,
-        // AI marking detail for theory answers, keyed by question id.
-        theory: theoryFeedback,
-        practice: true,
-      });
-    }
-
     if (local) {
       // File-mode: persist the completed attempt
       const attempts = readServerAttempts();
@@ -578,6 +564,7 @@ async function handleSubmit(
       // AI marking detail for theory answers: score, closeness, what was hit
       // and missed, the full explanation and the steps to the answer.
       theory: theoryFeedback,
+      ...(practice ? { practice: true } : {}),
     });
   } catch (error) {
     return serverError("attempts.submit", error, {

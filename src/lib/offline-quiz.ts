@@ -44,6 +44,8 @@ export interface PendingAttempt {
   timeTakenSeconds: number | null;
   answers: Array<{ question_id: string; selected_answer: string }>;
   score: number;
+  /** A practice run: recorded, but never counted against the attempt limit. */
+  practice?: boolean;
 }
 
 export interface OfflineGrade {
@@ -285,6 +287,7 @@ export async function flushPendingAttempts(): Promise<number> {
           quiz_id: item.quizId,
           participant_name: item.participantName,
           status: "in_progress",
+          practice: item.practice === true || undefined,
         }),
       });
       if (!join.ok) {
@@ -310,6 +313,7 @@ export async function flushPendingAttempts(): Promise<number> {
           started_at: item.startedAt,
           submitted_at: item.submittedAt,
           answers: item.answers,
+          practice: item.practice === true || undefined,
         }),
       });
       if (res.ok) {

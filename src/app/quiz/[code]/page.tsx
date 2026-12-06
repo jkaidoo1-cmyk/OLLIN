@@ -258,7 +258,8 @@ export default function QuizPage() {
   const [attemptResolved, setAttemptResolved] = useState(false);
   useEffect(() => {
     if (!quiz || joined || loading) return;
-    // Practice runs are not recorded, so there is no "already taken" to find.
+    // A practice run never blocks a retake, so there is no "already taken"
+    // screen to show for it.
     if (isPractice) {
       setAttemptResolved(true);
       return;
@@ -461,17 +462,11 @@ export default function QuizPage() {
   }, [joined, quiz]);
 
   const handleJoin = async () => {
-    // A practice run records nothing, so it never needs a name.
+    // A practice run records an attempt like any other, so it needs a name too
+    // — but a signed-in student already has one.
     if (!isPractice && !participantName.trim()) return;
     if (alreadyTaken) return; // entry check owns this state
     if (!joinAction.begin()) return;
-
-    // Practice: no attempt row, no server-side record of who is taking it.
-    if (isPractice) {
-      joinedAtRef.current = new Date().toISOString();
-      setJoined(true);
-      return;
-    }
 
     joinedAtRef.current = new Date().toISOString();
     // One path for every participant. The route records the attempt against
@@ -486,8 +481,12 @@ export default function QuizPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           quiz_id: quiz!.id,
-          participant_name: participantName.trim() || "Guest",
+          participant_name:
+            participantName.trim() || currentUser?.name || "Guest",
           status: "in_progress",
+          // A practice run is recorded too, but it must not count against the
+          // quiz's attempt limit — it can be retaken as often as they like.
+          practice: isPractice,
         }),
       });
       if (res.ok) {
@@ -514,9 +513,9 @@ export default function QuizPage() {
     }
     // ── Mark here, file later ──────────────────────────────
     // The copy saved on this device carries the answer key, so the paper can
-    // be marked on the spot and the result shown straight away. A recorded
-    // attempt (not a practice run) is queued and posted to the server — which
-    // re-grades it — the next time there is a connection.
+    // be marked on the spot and the result shown straight away. The attempt is
+    // queued and posted to the server — which re-grades it — the next time
+    // there is a connection, practice runs included.
     // Returns false when this device holds no key for the quiz, so there is
     // nothing to mark by.
     const markOnDevice = (): boolean => {
@@ -532,25 +531,24 @@ export default function QuizPage() {
             )
           : null;
       const graded = gradeOffline(markingKey, answers);
-      if (!isPractice) {
-        queuePendingAttempt({
-          quizId: quiz.id,
-          quizCode: quiz.share_code,
-          participantName: participantName || currentUser?.name || "Anonymous",
-          participantEmail: currentUser?.email || null,
-          startedAt: attempt?.started_at || joinedAtRef.current || submittedAt,
-          submittedAt,
-          timeTakenSeconds: timeTaken,
-          answers: questions.map((q) => ({
-            question_id: q.id,
-            selected_answer: answers[q.id] || "",
-          })),
-          score: graded.score,
-        });
-      }
+      queuePendingAttempt({
+        quizId: quiz.id,
+        quizCode: quiz.share_code,
+        participantName: participantName || currentUser?.name || "Anonymous",
+        participantEmail: currentUser?.email || null,
+        startedAt: attempt?.started_at || joinedAtRef.current || submittedAt,
+        submittedAt,
+        timeTakenSeconds: timeTaken,
+        answers: questions.map((q) => ({
+          question_id: q.id,
+          selected_answer: answers[q.id] || "",
+        })),
+        score: graded.score,
+        practice: isPractice,
+      });
       try { localStorage.removeItem(`quiz_${quiz.id}_answers`); } catch { /* storage */ }
       try { localStorage.removeItem(draftStorageKey()); } catch { /* storage */ }
-      setQueuedOffline(!isPractice);
+      setQueuedOffline(true);
       setTheoryMarks({});
       setResults({
         score: graded.score,

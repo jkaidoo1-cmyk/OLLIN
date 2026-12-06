@@ -253,6 +253,8 @@ export async function POST(request: NextRequest) {
       completed_at,
       answers,
     } = body;
+    // A practice run from Test quizzes is still recorded, but it never counts
+    // against the quiz's attempt limit: it is a trial, not a sitting.
 
     if (!quiz_id || typeof quiz_id !== "string") {
       return userError("invalid_request", {
@@ -276,7 +278,8 @@ export async function POST(request: NextRequest) {
     // ── Duplicate-submission guard ──────────────────────────
     // A logged-in student gets ONE completed attempt per quiz. Retakes would
     // let them keep their best score (and spam the leaderboard).
-    if (participantEmail && status !== "in_progress") {
+    const practice = (body as { practice?: unknown }).practice === true;
+    if (participantEmail && !practice && status !== "in_progress") {
       // Honour the quiz's own attempt limit instead of assuming one sitting:
       // a quiz set to 3 attempts used to lock the student out after the first.
       const { readServerQuizzes } = await import("@/lib/data");
@@ -404,7 +407,7 @@ export async function POST(request: NextRequest) {
         // exist. The guard above reads the FILE store, which is empty on a
         // serverless host, so a student could retake a one-attempt quiz by
         // simply reopening it — the limit was never checked against Postgres.
-        if (participantId) {
+        if (participantId && !practice) {
           const { data: quizRow } = await admin
             .from("quizzes")
             .select("max_attempts")
