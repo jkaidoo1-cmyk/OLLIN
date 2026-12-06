@@ -158,14 +158,21 @@ async function main() {
   if (LOCAL_ONLY) {
     const path = join(ROOT, ".ollin-saved-quizzes.json");
     const existing = existsSync(path) ? JSON.parse(readFileSync(path, "utf-8")) : [];
-    const have = new Set(existing.map((l) => `${l.quiz_id}|${l.course_id}`));
-    const added = quizzes
-      .filter((q) => q.course_id && !have.has(`${q.id}|${q.course_id}`))
+    const codeById = new Map(localCourses.map((c) => [c.id, c.code]));
+    // Reconcile rather than append: a quiz may only stay attached to a class
+    // that is offering it, and a class is only an offering when the catalogue
+    // gives the course a code.
+    const wanted = quizzes
+      .filter((q) => q.course_id && codeById.get(q.course_id))
       .map((q) => ({ quiz_id: q.id, course_id: q.course_id, saved_at: new Date().toISOString() }));
-    console.log(`local links to add: ${added.length} (existing ${existing.length})`);
-    if (!DRY_RUN && added.length > 0) {
-      writeFileSync(path, JSON.stringify([...existing, ...added], null, 2));
-      console.log(`wrote ${existing.length + added.length} links to .ollin-saved-quizzes.json`);
+    const kept = existing.filter((l) => !String(l.quiz_id).startsWith("pq-"));
+    console.log(
+      `local links: ${existing.length} → ${kept.length + wanted.length} ` +
+        `(removed ${existing.length - kept.length}, added ${wanted.length})`
+    );
+    if (!DRY_RUN) {
+      writeFileSync(path, JSON.stringify([...kept, ...wanted], null, 2));
+      console.log(`wrote ${kept.length + wanted.length} links to .ollin-saved-quizzes.json`);
     }
     return;
   }
@@ -187,7 +194,7 @@ async function main() {
   const localPrograms = readJson(".ollin-programs.json");
   const programCodeById = new Map(localPrograms.map((p) => [p.id, p.code]));
 
-  const remoteCourses = await fetchAll(db, "courses", "id,program_id,name,year,semester");
+  const remoteCourses = await fetchAll(db, "courses", "id,program_id,name,year,semester,code");
   const courseKey = (programId, name, year, semester) =>
     `${programId || ""}|${normName(name)}|${year ?? ""}|${semester ?? ""}`;
   const localCourseById = new Map(localCourses.map((c) => [c.id, c]));
@@ -202,7 +209,7 @@ async function main() {
     for (const course of rows) {
       const key2 = courseKey(course.program_id, course.name, course.year, course.semester);
       const bucket = courseIndex.get(key2) || [];
-      bucket.push(course.id);
+      bucket.push({ id: course.id, code: course.code || null });
       courseIndex.set(key2, bucket);
     }
   };
@@ -255,7 +262,7 @@ async function main() {
       }
     }
     if (!DRY_RUN) {
-      indexCourses(await fetchAll(db, "courses", "id,program_id,name,year,semester"));
+      indexCourses(await fetchAll(db, "courses", "id,program_id,name,year,semester,code"));
     }
   }
 
@@ -267,14 +274,29 @@ async function main() {
       const programId = programIdByCode.get(
         String(programCodeById.get(localCourse.program_id) || "").toUpperCase()
       );
-      const candidates = programId
-        ? courseIndex.get(
-            courseKey(programId, localCourse.name, localCourse.year, localCourse.semester)
-          ) || []
-        : [];
-      // Duplicate catalogue rows for the same programme, course and term are
-      // interchangeable here — any one of them is the right class.
-      if (candidates.length > 0) courseId = candidates[0];
+      const candidates = (
+        programId
+          ? courseIndex.get(
+              courseKey(programId, localCourse.name, localCourse.year, localCourse.semester)
+            ) || []
+          : []
+      )
+        .slice()
+        // Duplicate catalogue rows for the same programme, course and term are
+        // interchangeable, except that a coded row is the real offering: the
+        // code-less one must never be chosen over it.
+        .sort((a, b) => Number(Boolean(b.code)) - Number(Boolean(a.code)));
+      if (!localCourse.code) {
+        // No code means the site has not registered this class's course, so
+        // the quiz is not allocated to it at all.
+        unresolved.push({
+          programme: String(programCodeById.get(localCourse.program_id) || "?"),
+          course: localCourse.name,
+          year: localCourse.year,
+          semester: localCourse.semester,
+          reason: "no course code",
+        });
+      } else if (candidates.length > 0) courseId = candidates[0].id;
       else {
         unresolved.push({
           programme: String(programCodeById.get(localCourse.program_id) || "?"),
@@ -282,6 +304,7 @@ async function main() {
           year: localCourse.year,
           semester: localCourse.semester,
           candidates: candidates.length,
+          reason: "no matching course row",
         });
       }
     }
@@ -315,7 +338,7 @@ async function main() {
     console.log(`not attached to a course: ${unresolved.length}`);
     const groups = new Map();
     for (const miss of unresolved) {
-      const key = `${miss.programme} · ${miss.course} · Y${miss.year} S${miss.semester}`;
+      const key = `${miss.programme} · ${miss.course} · Y${miss.year} S${miss.semester} · ${miss.reason}`;
       groups.set(key, (groups.get(key) || 0) + 1);
     }
     for (const [key, count] of groups) console.log(`  · ${key} (${count})`);
@@ -334,6 +357,16 @@ async function main() {
     }
   }
 
+  // The link table is what students actually see, so it is reconciled: every
+  // past-question link is cleared first, then the current allocation is written.
+  // A link that no longer qualifies (the class has no course code, or the quiz
+  // moved) would otherwise linger and keep showing the quiz there.
+  const quizUuids = quizRows.map((q) => q.id);
+  for (let i = 0; i < quizUuids.length; i += QUIZ_CHUNK) {
+    const chunk = quizUuids.slice(i, i + QUIZ_CHUNK);
+    const { error } = await db.from("saved_quizzes").delete().in("quiz_id", chunk);
+    if (error) throw new Error(`saved_quizzes clear: ${error.message}`);
+  }
   for (let i = 0; i < links.length; i += QUIZ_CHUNK) {
     const chunk = links.slice(i, i + QUIZ_CHUNK);
     await upsert(

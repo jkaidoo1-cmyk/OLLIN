@@ -155,18 +155,27 @@ const normCodeValue = (v) => String(v || "").toUpperCase().replace(/[^A-Z0-9]/g,
 /**
  * The course rows this subject is taught as. A subject shared by programmes is
  * one row per programme; all of them are returned so every class gets a copy.
+ *
+ * A class only gets a copy when it is offering the course in this semester AND
+ * the catalogue carries a code for it: a row with no code is not a registered
+ * offering, so a quiz saved against it would sit under a class that is not
+ * taking the course.
  */
-function classesFor(folder, year, courses, paperTexts) {
+function classesFor(folder, year, courses, paperTexts, semester) {
+  const offered = courses.filter(
+    (c) =>
+      c.code &&
+      (c.year ?? null) === year &&
+      (semester == null || (c.semester ?? null) === semester || (c.semester ?? null) === null)
+  );
   const codes = new Set(paperTexts.map(statedCode).filter(Boolean));
 
-  const byCode = courses.filter((c) => c.code && codes.has(normCodeValue(c.code)));
+  const byCode = offered.filter((c) => codes.has(normCodeValue(c.code)));
   if (byCode.length) {
     // The code names the subject; other programmes' copies carry their own
     // prefix, so match by title among the same year.
     const name = byCode[0].name;
-    const rows = courses.filter(
-      (c) => (c.year ?? null) === year && similarity(name, c.name) >= 0.75
-    );
+    const rows = offered.filter((c) => similarity(name, c.name) >= 0.75);
     // A code printed on the paper can name a course the catalogue places in
     // another year; fall through to the title match rather than report none.
     if (rows.length) return { subject: name, matchedBy: "code", rows };
@@ -174,8 +183,7 @@ function classesFor(folder, year, courses, paperTexts) {
 
   const folderNumerals = numerals(new Set(words(folder)));
   let best = null;
-  for (const course of courses) {
-    if ((course.year ?? null) !== year) continue;
+  for (const course of offered) {
     // Direction matters: cover the archive's folder name with the course's
     // words, so a long catalogue title is not punished for its extra words.
     let score = similarity(folder, course.name);
@@ -198,6 +206,8 @@ function classesFor(folder, year, courses, paperTexts) {
   let otherYear = false;
   if (!best || best.score < 0.5) {
     for (const course of courses) {
+      if (!course.code) continue;
+      if (semester != null && (course.semester ?? null) !== semester) continue;
       if ((course.year ?? null) === year) continue;
       const score = similarity(folder, course.name);
       if (score >= 0.6 && (!best || score > best.score)) {
@@ -217,7 +227,11 @@ function classesFor(folder, year, courses, paperTexts) {
     matchedBy: otherYear ? "title-other-year" : best.score >= 0.6 ? "title" : "title-weak",
     score: best.score,
     rows: courses.filter(
-      (c) => (c.year ?? null) === targetYear && similarity(name, c.name) >= 0.95
+      (c) =>
+        c.code &&
+        (c.year ?? null) === targetYear &&
+        (semester == null || (c.semester ?? null) === semester || (c.semester ?? null) === null) &&
+        similarity(name, c.name) >= 0.95
     ),
   };
 }
@@ -480,7 +494,7 @@ for (const zip of zips) {
     if (saved >= LIMIT) break;
 
     if (MATCH_ONLY) {
-      const m = classesFor(folder.course, folder.level / 100, courses, []);
+      const m = classesFor(folder.course, folder.level / 100, courses, [], folder.semester);
       note(
         `  ${m.rows.length ? "ok" : "??"} ${folder.course} → ${m.subject ?? "(none)"} ` +
           `[${m.rows.length} class(es)]` +
@@ -526,7 +540,7 @@ for (const zip of zips) {
       continue;
     }
 
-    const match = classesFor(folder.course, folder.level / 100, courses, texts);
+    const match = classesFor(folder.course, folder.level / 100, courses, texts, folder.semester);
     if (!match.rows.length) {
       note(
         `  ?? ${folder.course}: no course row (best ${match.best?.toFixed?.(2) ?? "0.00"}), ` +
