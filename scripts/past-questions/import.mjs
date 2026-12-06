@@ -373,6 +373,19 @@ async function saveQuiz({ id, title, description, courseId, questions }) {
   if (!res.ok) throw new Error(`save ${res.status}: ${raw.slice(0, 240)}`);
   const start = raw.search(/[{\[]/);
   const parsed = JSON.parse(raw.slice(start));
+  // A quiz only appears on Test quizzes once it is linked to its course, so the
+  // link is part of saving it — the earlier runs left the quizzes orphaned.
+  if (courseId) {
+    await fetch(`${BASE}/api/saved-quizzes`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-local-mode": "true",
+        Cookie: cookie,
+      },
+      body: JSON.stringify({ quiz_id: id, course_id: courseId }),
+    }).catch(() => { /* the sync script can re-link later */ });
+  }
   return parsed.body ?? parsed;
 }
 
