@@ -1,6 +1,7 @@
 "use client";
 
 import { Quiz, Question, QuizAttempt, Course, Program } from "./types";
+import { invalidateResource } from "./prefetch";
 
 // One-time migration: browsers that used the pre-rename `ollin_demo_*` keys
 // keep their session and data under the renamed `ollin_local_*` keys.
@@ -487,6 +488,7 @@ export async function saveQuizToCourse(quizId: string, courseId: string): Promis
       body: JSON.stringify({ quiz_id: quizId, course_id: courseId }),
     });
   } catch { /* ignore */ }
+  invalidateResource("saved-quizzes");
 }
 
 export async function removeSavedQuiz(quizId: string, courseId: string): Promise<void> {
@@ -499,6 +501,7 @@ export async function removeSavedQuiz(quizId: string, courseId: string): Promise
       method: "DELETE",
     });
   } catch { /* ignore */ }
+  invalidateResource("saved-quizzes");
 }
 
 export function getSavedQuizzesForStudent(): Quiz[] {

@@ -40,7 +40,7 @@ const TTL_MS: Record<string, number> = {
   // Lists a student changes themselves change rarely mid-session.
   "my-quizzes": 60_000,
   quizzes: 60_000,
-  "saved-quizzes": 5 * 60_000,
+  "saved-quizzes": 60_000,
   "my-attempts": 30_000,
   // Course catalogues are effectively static per deployment.
   courses: 10 * 60_000,
@@ -55,6 +55,10 @@ const memory = new Map<string, Entry>();
 const inflight = new Map<string, Promise<unknown>>();
 /** Bumped on invalidation so a fetch that started earlier can't revive the key. */
 const generations = new Map<string, number>();
+/** Mounted `useResource(key, ...)` hooks re-fetch when `invalidateResource(key)` is
+ * called, so a page keeps showing current data after an in-app mutation without a
+ * reload. */
+const invalidationListeners = new Map<string, Set<() => void>>();
 
 function ttlFor(key: string): number {
   return TTL_MS[key] ?? DEFAULT_TTL_MS;
@@ -176,6 +180,7 @@ export function invalidateResource(key: string) {
   inflight.delete(key);
   memory.delete(key);
   dropPersisted(key);
+  invalidationListeners.get(key)?.forEach((cb) => cb());
 }
 
 /**
@@ -214,6 +219,7 @@ export function useResource<T>(key: string, fetcher: Fetcher<T>): {
   data: T | null;
   loading: boolean;
   reload: () => void;
+  unload: () => void;
 } {
   const [data, setData] = useState<T | null>(null);
   const [loading, setLoading] = useState(true);
@@ -256,12 +262,23 @@ export function useResource<T>(key: string, fetcher: Fetcher<T>): {
     };
   }, [key, nonce]);
 
+  // React to external invalidation (e.g. an admin save/remove) by re-fetching.
+  useEffect(() => {
+    const cb = () => setNonce((n) => n + 1);
+    if (!invalidationListeners.has(key)) invalidationListeners.set(key, new Set());
+    invalidationListeners.get(key)!.add(cb);
+    return () => {
+      invalidationListeners.get(key)?.delete(cb);
+    };
+  }, [key]);
+
   const reload = () => {
     invalidateResource(key);
-    setNonce((n) => n + 1);
   };
 
-  return { data, loading, reload };
+  const unload = () => {};
+
+  return { data, loading, reload, unload };
 }
 
 /** Fire-and-forget warm-up for a list of resources. */

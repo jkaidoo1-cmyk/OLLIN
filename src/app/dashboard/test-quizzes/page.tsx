@@ -1,12 +1,12 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import { getCurrentUser } from "@/lib/current-user";
 import { Quiz, Course } from "@/lib/types";
 import { SkeletonList } from "@/components/Skeleton";
 import { QuizViewSwitcher } from "@/components/QuizViewSwitcher";
-import { getResource, warmResource } from "@/lib/prefetch";
+import { useResource } from "@/lib/prefetch";
 import { loadQuizzes } from "@/lib/quizzes-sync";
 import { fetchAndSaveQuizBundle } from "@/lib/offline-quiz";
 import { BookOpen, ChevronDown, Clock, Play, Search, Share2, Check } from "lucide-react";
@@ -61,12 +61,11 @@ function buildCourseGroups(
 }
 
 export default function TestQuizzesPage() {
-  const [coursesWithQuizzes, setCoursesWithQuizzes] = useState<CourseWithQuizzes[]>([]);
+  // coursesWithQuizzes is derived below via useMemo
   // One course open at a time, like the quizzes dashboard: a long study list
   // reads as a few course rows instead of every quiz at once.
   const [openCourseId, setOpenCourseId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
-  const [loading, setLoading] = useState(true);
   const [sharedId, setSharedId] = useState<string | null>(null);
 
   /** Share a quiz with friends: native share sheet on phones, clipboard fallback. */
@@ -102,64 +101,50 @@ export default function TestQuizzesPage() {
     setTimeout(() => setSharedId(null), 2000);
   };
 
-  // Paint the cached rows first, then ask only what changed. Switching to this
-  // tab therefore renders before anything touches the network.
+  type SavedLink = { quiz_id: string; course_id: string };
+
+  const { data: quizzes, loading: quizzesLoading } = useResource<Quiz[]>(
+    "quizzes",
+    async () => loadQuizzes()
+  );
+  const { data: savedLinks, loading: savedLoading } = useResource<SavedLink[]>(
+    "saved-quizzes",
+    async () => {
+      const res = await fetch("/api/saved-quizzes");
+      const data = await res.json().catch(() => ({ saved: [] }));
+      return data.saved || [];
+    }
+  );
+  const { data: courses, loading: coursesLoading } = useResource<Course[]>(
+    "courses",
+    async () => {
+      const res = await fetch("/api/courses");
+      const data = await res.json().catch(() => ({ courses: [] }));
+      return data.courses || [];
+    }
+  );
+
+  const [year, setYear] = useState<number | null>(null);
   useEffect(() => {
     let alive = true;
-
-    type SavedLink = { quiz_id: string; course_id: string };
-
-    const paint = (
-      quizzes: Quiz[],
-      savedLinks: SavedLink[],
-      courses: Course[],
-      year: number | null
-    ) => {
-      if (!alive) return;
-      setCoursesWithQuizzes(buildCourseGroups(savedLinks, courses, quizzes, year));
-      setLoading(false);
-    };
-
-    const cachedQuizzes = getResource<Quiz[]>("quizzes")?.data;
-    const cachedSaved = getResource<SavedLink[]>("saved-quizzes")?.data;
-    const cachedCourses = getResource<Course[]>("courses")?.data;
-
-    (async () => {
-      // The year decides which courses this student may see, so it is resolved
-      // before the cached rows are painted — otherwise the previous class's
-      // quizzes flash (and, on a failed refresh, stay) on screen.
-      const user = await getCurrentUser().catch(() => null);
-      const year = user?.currentYear ?? null;
-      if (cachedQuizzes && cachedSaved && cachedCourses) {
-        paint(cachedQuizzes, cachedSaved, cachedCourses, year);
-      }
-
-      try {
-        // Quiz rows come back as a difference against the cache; the other two
-        // lists are small and shared with the layout's warm-up.
-        const [quizzes, savedLinks, courses] = await Promise.all([
-          loadQuizzes(),
-          warmResource<SavedLink[]>("saved-quizzes", async () => {
-            const res = await fetch("/api/saved-quizzes");
-            const data = await res.json().catch(() => ({ saved: [] }));
-            return data.saved || [];
-          }),
-          warmResource<Course[]>("courses", async () => {
-            const res = await fetch("/api/courses");
-            const data = await res.json().catch(() => ({ courses: [] }));
-            return data.courses || [];
-          }),
-        ]);
-        paint(quizzes, savedLinks, courses, year);
-      } catch {
-        if (alive) setLoading(false);
-      }
-    })();
-
+    getCurrentUser()
+      .then((u) => {
+        if (alive) setYear(u?.currentYear ?? null);
+      })
+      .catch(() => {
+        if (alive) setYear(null);
+      });
     return () => {
       alive = false;
     };
   }, []);
+
+  const loading = quizzesLoading || savedLoading || coursesLoading;
+
+  const coursesWithQuizzes = useMemo(
+    () => (loading ? [] : buildCourseGroups(savedLinks || [], courses || [], quizzes || [], year)),
+    [loading, savedLinks, courses, quizzes, year]
+  );
 
   // Save each listed quiz on this device, so the whole study list can be
   // opened, taken and marked with no connection. Guests get a 401 from the
