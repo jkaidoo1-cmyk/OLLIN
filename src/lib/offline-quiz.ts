@@ -16,9 +16,10 @@ import type { Question, Quiz } from "./types";
  * (not a practice run), queued here and filed with the server — which re-grades
  * authoritatively — the next time the app is online.
  *
- * Theory questions are the exception: prose has to reach the AI, so a paper
- * containing one is not submitted offline (the quiz page says so and offers
- * Save for later instead).
+ * A theory answer is prose, so only the server can mark it. Such a question is
+ * left out of an offline score and shown as waiting for marking; when the
+ * queued attempt is filed, the server marks it with the AI and records the
+ * authoritative result.
  */
 
 const BUNDLE_PREFIX = "ollin_quiz_bundle:";
@@ -44,6 +45,8 @@ export interface PendingAttempt {
   timeTakenSeconds: number | null;
   answers: Array<{ question_id: string; selected_answer: string }>;
   score: number;
+  /** Photos of written working, keyed by question id — part of the attempt. */
+  answerImages?: Record<string, string>;
   /** A practice run: recorded, but never counted against the attempt limit. */
   practice?: boolean;
 }
@@ -52,7 +55,13 @@ export interface OfflineGrade {
   score: number;
   correct: number;
   total: number;
-  detailed: Array<{ question: Question; selected: string | null; isCorrect: boolean }>;
+  detailed: Array<{
+    question: Question;
+    selected: string | null;
+    isCorrect: boolean;
+    /** A theory answer, which only the server can mark. */
+    pending?: boolean;
+  }>;
 }
 
 function storage(): Storage | null {
@@ -197,15 +206,21 @@ export function warmQuizPage(code: string): void {
 /**
  * Mark a paper on this device. Mirrors the server: each question is worth its
  * own marks, the score is marks earned over marks available, and a question
- * left blank is wrong.
+ * left blank is wrong — except a theory question, whose prose the server marks
+ * with the AI once the queued attempt arrives. Those are reported as pending and
+ * left out of the score rather than counted wrong.
  */
 export function gradeOffline(questions: Question[], answers: Record<string, string>): OfflineGrade {
   let marksEarned = 0;
   let marksTotal = 0;
   let correct = 0;
+  let marked = 0;
 
   const detailed = questions.map((question) => {
     const selected = answers[question.id] ?? "";
+    if (question.question_type === "theory") {
+      return { question, selected: selected || null, isCorrect: false, pending: true };
+    }
     const options = Array.isArray(question.options) ? question.options.map(String) : [];
     const isCorrect =
       selected.trim().length > 0 &&
@@ -215,6 +230,7 @@ export function gradeOffline(questions: Question[], answers: Record<string, stri
         options
       );
     const marks = Number(question.marks) || 1;
+    marked += 1;
     marksTotal += marks;
     if (isCorrect) {
       marksEarned += marks;
@@ -226,7 +242,7 @@ export function gradeOffline(questions: Question[], answers: Record<string, stri
   return {
     score: marksTotal > 0 ? Math.round((marksEarned / marksTotal) * 100) : 0,
     correct,
-    total: questions.length,
+    total: marked,
     detailed,
   };
 }
@@ -313,6 +329,7 @@ export async function flushPendingAttempts(): Promise<number> {
           started_at: item.startedAt,
           submitted_at: item.submittedAt,
           answers: item.answers,
+          answer_images: item.answerImages,
           practice: item.practice === true || undefined,
         }),
       });

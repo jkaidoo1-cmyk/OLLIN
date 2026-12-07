@@ -7,7 +7,7 @@ import { createClient } from "@/lib/supabase/client";
 import { isLocalMode, getLocalQuizByCode, getLocalQuestions, getLocalUser } from "@/lib/local";
 import { getCurrentUser } from "@/lib/current-user";
 import { Quiz, Question, QuizAttempt } from "@/lib/types";
-import { Clock, Send, CheckCircle, AlertCircle, User, WifiOff, Save, Camera, X } from "lucide-react";
+import { Clock, Send, CheckCircle, AlertCircle, User, WifiOff, Camera, X } from "lucide-react";
 import { BrandMark, BrandSpinner } from "@/components/Logo";
 import { QuestionFigure } from "@/components/QuestionFigure";
 import { groupQuestions, printsContext } from "@/lib/question-groups";
@@ -31,18 +31,6 @@ import type { TheoryGrade } from "@/lib/ai/theory-grader";
  * True/false answers are stored as "true"/"false" and typed answers as their
  * text; only the first needs prettifying for display.
  */
-/**
- * Local copy of an unsubmitted theory paper.
- *
- * Theory answers have to reach the AI to be marked, so when the device is
- * offline the attempt cannot be handed in. The answers are kept on this device
- * instead, tied to the quiz and the signed-in account, and offered back when
- * the student returns.
- */
-const THEORY_DRAFT_PREFIX = "ollin_theory_draft";
-
-type TheoryDraft = { answers: Record<string, string>; savedAt: string };
-
 const answerText = (value: string | null | undefined): string => {
   if (value === null || value === undefined || value === "") return "—";
   if (value === "true") return "True";
@@ -138,7 +126,12 @@ export default function QuizPage() {
     score: number;
     total: number;
     correct: number;
-    detailed: Array<{ question: Question; selected: string | null; isCorrect: boolean }>;
+    detailed: Array<{
+      question: Question;
+      selected: string | null;
+      isCorrect: boolean;
+      pending?: boolean;
+    }>;
   } | null>(null);
 
   const autoJoiningRef = useRef(false);
@@ -183,54 +176,16 @@ export default function QuizPage() {
     window.addEventListener("online", flush);
     return () => window.removeEventListener("online", flush);
   }, []);
-  // A theory answer is prose that only the AI can mark, so a paper containing
-  // one cannot be handed in without a connection.
+  // A theory answer is prose that only the server's AI can mark, so it does not
+  // block an offline submission: the paper is queued and marked on reconnect.
   const hasTheory = questions.some((q) => q.question_type === "theory");
   const [theoryMarks, setTheoryMarks] = useState<Record<string, TheoryGrade>>({});
-  // A paper saved on this device while offline, offered back on return.
-  const [savedDraft, setSavedDraft] = useState<TheoryDraft | null>(null);
   // The paper's own answer key, kept on this device so an offline submission
   // can be marked on the spot. Null until a copy that carries answers loads.
   const [gradeSource, setGradeSource] = useState<Question[] | null>(null);
   // True when the result on screen was marked offline and is still waiting to
   // be filed with the server.
   const [queuedOffline, setQueuedOffline] = useState(false);
-
-  const draftStorageKey = useCallback(
-    () =>
-      `${THEORY_DRAFT_PREFIX}:${quiz?.id || code}:${
-        currentUser?.email || participantName || "guest"
-      }`,
-    [quiz?.id, code, currentUser?.email, participantName]
-  );
-
-  /** Keep an unsubmittable theory paper on this device. */
-  const saveForLater = useCallback(() => {
-    if (!quiz) return;
-    const payload: TheoryDraft = { answers, savedAt: new Date().toISOString() };
-    try {
-      localStorage.setItem(draftStorageKey(), JSON.stringify(payload));
-      setSavedDraft(null);
-      toast.success(
-        "Answers saved on this device. Come back online and submit them from this quiz."
-      );
-    } catch {
-      toast.error(
-        "Could not save your answers on this device — storage may be full. Keep this page open."
-      );
-    }
-  }, [answers, draftStorageKey, quiz, toast]);
-
-  // Offer a saved paper back once the quiz is loaded and nobody has submitted.
-  useEffect(() => {
-    if (!quiz || questions.length === 0 || submitted) return;
-    try {
-      const raw = localStorage.getItem(draftStorageKey());
-      if (!raw) return;
-      const parsed = JSON.parse(raw) as TheoryDraft;
-      if (parsed?.answers && Object.keys(parsed.answers).length > 0) setSavedDraft(parsed);
-    } catch { /* corrupt draft — treat as none */ }
-  }, [quiz, questions.length, submitted, draftStorageKey]);
 
   // Check if user is already logged in
   useEffect(() => {
@@ -502,15 +457,6 @@ export default function QuizPage() {
 
   const handleSubmit = useCallback(async () => {
     if (submitting || submitted || !quiz || !questions.length) return;
-    // Theory answers must reach the AI to be marked, so handing them in while
-    // offline would only fail after the attempt was already spent. Point the
-    // student at the local copy instead.
-    if (offline && hasTheory) {
-      toast.error(
-        "You're offline, so this paper can't be submitted — theory answers are marked when you're back online. Save your answers for later."
-      );
-      return;
-    }
     // ── Mark here, file later ──────────────────────────────
     // The copy saved on this device carries the answer key, so the paper can
     // be marked on the spot and the result shown straight away. The attempt is
@@ -543,11 +489,13 @@ export default function QuizPage() {
           question_id: q.id,
           selected_answer: answers[q.id] || "",
         })),
+        // Photos of written working travel with the queued attempt, so a theory
+        // paper handed in offline is marked exactly as it was answered.
+        answerImages: Object.keys(answerImages).length > 0 ? answerImages : undefined,
         score: graded.score,
         practice: isPractice,
       });
       try { localStorage.removeItem(`quiz_${quiz.id}_answers`); } catch { /* storage */ }
-      try { localStorage.removeItem(draftStorageKey()); } catch { /* storage */ }
       setQueuedOffline(true);
       setTheoryMarks({});
       setResults({
@@ -686,7 +634,7 @@ export default function QuizPage() {
         /failed to fetch|load failed|networkerror|network error|fetch failed|network request failed/i.test(
           msg
         );
-      if (networkFailure && !hasTheory && markOnDevice()) return;
+      if (networkFailure && markOnDevice()) return;
       // Terminal rejections (time up / quiz closed / duplicate) leave the
       // submit button failing forever, so hand the student a resolution
       // screen instead of leaving them trapped in the quiz UI. Network-type
@@ -762,10 +710,6 @@ export default function QuizPage() {
     }
 
     localStorage.removeItem(`quiz_${quiz.id}_answers`);
-    // The paper is submitted, so the offline copy must not be offered again.
-    try {
-      localStorage.removeItem(draftStorageKey());
-    } catch { /* storage unavailable */ }
 
     setResults({ score, total: questions.length, correct, detailed });
     setSubmitted(true);
@@ -781,7 +725,7 @@ export default function QuizPage() {
         }
       }
     } catch { /* leaderboard optional */ }
-  }, [submitting, submitted, quiz, questions, answers, attempt, isGuest, participantName, supabase, currentUser, offline, hasTheory, draftStorageKey, gradeSource, isPractice, toast, beginSubmit, endSubmit]);
+  }, [submitting, submitted, quiz, questions, answers, answerImages, attempt, isGuest, participantName, supabase, currentUser, offline, hasTheory, gradeSource, isPractice, toast, beginSubmit, endSubmit]);
 
   // Auto-join for guests with a URL name happens inside the entry check.
   // Logged-in users never see a separate auto-join effect — the check itself
@@ -1041,7 +985,8 @@ export default function QuizPage() {
               {queuedOffline && (
                 <p className="text-xs text-[#7a4b00] bg-[#fdf4e3] border border-[#f0d9a8] rounded p-2 mt-2 text-left">
                   Marked on this device while you were offline. Your result is sent to Ollin
-                  automatically the next time you&apos;re online.
+                  automatically the next time you&apos;re online
+                  {hasTheory ? ", and any theory answers are marked then too" : ""}.
                 </p>
               )}
               {rank && (
@@ -1058,14 +1003,22 @@ export default function QuizPage() {
                 <div
                   key={idx}
                   className={`bg-white border rounded-lg p-4 ${
-                    item.isCorrect ? "border-green-200" : "border-red-200"
+                    item.pending
+                      ? "border-amber-200"
+                      : item.isCorrect
+                      ? "border-green-200"
+                      : "border-red-200"
                   }`}
                 >
                   <div className="flex items-start gap-3">
                     <span className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0 ${
-                      item.isCorrect ? "bg-green-100 text-green-700" : "bg-red-100 text-red-700"
+                      item.pending
+                        ? "bg-amber-100 text-amber-700"
+                        : item.isCorrect
+                        ? "bg-green-100 text-green-700"
+                        : "bg-red-100 text-red-700"
                     }`}>
-                      {item.isCorrect ? "✓" : "✗"}
+                      {item.pending ? "…" : item.isCorrect ? "✓" : "✗"}
                     </span>
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-medium text-[#333] mb-2">{item.question.question_text}</p>
@@ -1098,6 +1051,11 @@ export default function QuizPage() {
                               </div>
                             );
                           })}
+                        </div>
+                      ) : item.pending ? (
+                        <div className="text-xs px-3 py-1.5 rounded border border-amber-200 bg-amber-50 text-amber-800 mb-2">
+                          Your theory answer is kept with the result and is marked once
+                          you&apos;re back online.
                         </div>
                       ) : (
                         // True/false questions have no options array — show the
@@ -1222,74 +1180,17 @@ export default function QuizPage() {
 
       <main className="flex-1 px-4 py-6">
         <div className="app-column space-y-3">
-          {/* A saved paper, offered back rather than restored silently. */}
-          {savedDraft && (
-            <div className="app-card p-4 border-l-4 border-amber-400">
-              <p className="text-sm font-semibold text-[#333]">You have saved answers for this paper</p>
-              <p className="text-xs text-[#666] mt-1">
-                Saved on {new Date(savedDraft.savedAt).toLocaleString()}. Restore them to carry on,
-                or discard them and start fresh.
-              </p>
-              <div className="flex gap-2 mt-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAnswers((prev) => ({ ...prev, ...savedDraft.answers }));
-                    setSavedDraft(null);
-                    toast.success("Saved answers restored.");
-                  }}
-                  className="btn-primary text-xs px-3 min-h-[36px]"
-                >
-                  Restore answers
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    try { localStorage.removeItem(draftStorageKey()); } catch { /* ignore */ }
-                    setSavedDraft(null);
-                  }}
-                  className="text-xs px-3 min-h-[36px] rounded border border-[#e0e0e0] text-[#666]"
-                >
-                  Discard
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* Offline: a theory paper cannot be handed in, because the answers
-              have to reach the AI to be marked. */}
-          {offline && hasTheory && (
-            <div
-              role="status"
-              className="app-card p-4 border-l-4 border-[#c98a00] bg-[#fdf4e3]"
-            >
-              <p className="text-sm font-semibold text-[#7a4b00] flex items-center gap-1.5">
-                <WifiOff className="w-4 h-4 shrink-0" /> You&apos;re offline
-              </p>
-              <p className="text-xs text-[#7a4b00] mt-1">
-                This paper contains theory questions, which are marked when you submit — so it
-                can&apos;t be handed in until you&apos;re back online. Your answers can be saved on
-                this device and submitted later.
-              </p>
-              <button
-                type="button"
-                onClick={saveForLater}
-                className="mt-3 inline-flex items-center gap-1.5 text-xs font-medium px-3 min-h-[36px] rounded border border-[#c98a00] text-[#7a4b00] bg-white"
-              >
-                <Save className="w-3.5 h-3.5" /> Save answers for later
-              </button>
-            </div>
-          )}
-
-          {/* Offline with a paper that needs no AI: it is marked here. */}
-          {offline && !hasTheory && (
+          {/* Offline: the paper is marked on this device and filed later. Theory
+              answers are kept with it and marked by the server on reconnect. */}
+          {offline && (
             <div role="status" className="app-card p-4 border-l-4 border-[#0d6b3d] bg-[#f2f8f4]">
               <p className="text-sm font-semibold text-[#0d6b3d] flex items-center gap-1.5">
                 <WifiOff className="w-4 h-4 shrink-0" /> Offline — this quiz is saved on your device
               </p>
               <p className="text-xs text-[#3f5a4a] mt-1">
-                Answer as usual and press Submit. The paper is marked here, and your result is
-                sent to Ollin when you reconnect.
+                Answer as usual and press Submit. Objective answers are marked here; theory
+                answers are marked when you&apos;re back online. Your result is sent to Ollin then
+                too.
               </p>
             </div>
           )}
@@ -1438,7 +1339,7 @@ export default function QuizPage() {
           <div className="sticky bottom-0 -mx-4 sm:mx-0 px-4 sm:px-0 pt-3 pb-[calc(0.75rem_+_env(safe-area-inset-bottom))] sm:pb-3 bg-white/95 backdrop-blur border-t border-[#e0e0e0] flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2">
             <button
               onClick={handleSubmit}
-              disabled={submitting || answeredCount === 0 || (offline && hasTheory)}
+              disabled={submitting || answeredCount === 0}
               data-pending={submitting || undefined}
               className="btn-primary w-full sm:w-auto gap-2 text-[15px] sm:text-sm px-8 min-h-[48px] shadow-lg disabled:opacity-50 transition-all duration-150 active:scale-[0.98]"
             >
@@ -1447,21 +1348,10 @@ export default function QuizPage() {
                 ? hasTheory
                   ? "Submitting and marking…"
                   : "Submitting..."
-                : offline && hasTheory
-                  ? "Offline — cannot submit"
-                  : offline
-                    ? `Submit and mark offline (${answeredCount}/${questions.length})`
-                    : `Submit (${answeredCount}/${questions.length})`}
+                : offline
+                  ? `Submit and mark offline (${answeredCount}/${questions.length})`
+                  : `Submit (${answeredCount}/${questions.length})`}
             </button>
-            {offline && hasTheory && (
-              <button
-                type="button"
-                onClick={saveForLater}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 text-sm px-6 min-h-[48px] rounded-lg border border-[#c98a00] text-[#7a4b00] bg-white"
-              >
-                <Save className="w-4 h-4" /> Save for later
-              </button>
-            )}
           </div>
         </div>
       </main>
