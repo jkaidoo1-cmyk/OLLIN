@@ -158,13 +158,27 @@ async function main() {
   if (LOCAL_ONLY) {
     const path = join(ROOT, ".ollin-saved-quizzes.json");
     const existing = existsSync(path) ? JSON.parse(readFileSync(path, "utf-8")) : [];
-    const codeById = new Map(localCourses.map((c) => [c.id, c.code]));
-    // Reconcile rather than append: a quiz may only stay attached to a class
-    // that is offering it, and a class is only an offering when the catalogue
-    // gives the course a code.
-    const wanted = quizzes
-      .filter((q) => q.course_id && codeById.get(q.course_id))
-      .map((q) => ({ quiz_id: q.id, course_id: q.course_id, saved_at: new Date().toISOString() }));
+    const knownCourses = new Set(localCourses.map((c) => c.id));
+    // Reconcile rather than append: a quiz may only stay attached to a course
+    // row that exists. Every row counts, with or without a code — see above.
+    // Repeated imports left several copies of one paper on the same course, so
+    // only the fullest copy of each title is linked; the class sees one entry.
+    const countByQuiz = new Map();
+    for (const q of allQuestions) countByQuiz.set(q.quiz_id, (countByQuiz.get(q.quiz_id) || 0) + 1);
+    const bestByCourseTitle = new Map();
+    for (const q of quizzes) {
+      if (!q.course_id || !knownCourses.has(q.course_id)) continue;
+      const key = `${q.course_id}|${String(q.title || "").trim().toLowerCase()}`;
+      const seen = bestByCourseTitle.get(key);
+      if (!seen || (countByQuiz.get(q.id) || 0) > (countByQuiz.get(seen.id) || 0)) {
+        bestByCourseTitle.set(key, q);
+      }
+    }
+    const wanted = [...bestByCourseTitle.values()].map((q) => ({
+      quiz_id: q.id,
+      course_id: q.course_id,
+      saved_at: new Date().toISOString(),
+    }));
     const kept = existing.filter((l) => !String(l.quiz_id).startsWith("pq-"));
     console.log(
       `local links: ${existing.length} → ${kept.length + wanted.length} ` +
@@ -286,17 +300,12 @@ async function main() {
         // interchangeable, except that a coded row is the real offering: the
         // code-less one must never be chosen over it.
         .sort((a, b) => Number(Boolean(b.code)) - Number(Boolean(a.code)));
-      if (!localCourse.code) {
-        // No code means the site has not registered this class's course, so
-        // the quiz is not allocated to it at all.
-        unresolved.push({
-          programme: String(programCodeById.get(localCourse.program_id) || "?"),
-          course: localCourse.name,
-          year: localCourse.year,
-          semester: localCourse.semester,
-          reason: "no course code",
-        });
-      } else if (candidates.length > 0) courseId = candidates[0].id;
+      // A course without a published code is still a course the class takes —
+      // the Uhall timetables only carry codes for the semesters they publish,
+      // so every second-semester course has none. Skipping those is what left
+      // their quizzes stored but linked to nothing, and therefore invisible to
+      // the class that is sitting the paper.
+      if (candidates.length > 0) courseId = candidates[0].id;
       else {
         unresolved.push({
           programme: String(programCodeById.get(localCourse.program_id) || "?"),
@@ -315,10 +324,29 @@ async function main() {
   });
 
   // Test quizzes groups by the admin's saved quiz↔course links, so a quiz
-  // without one is invisible to students however well it is stored.
-  const links = quizRows
-    .filter((q) => q.course_id)
-    .map((q) => ({ quiz_id: q.id, course_id: q.course_id }));
+  // without one is invisible to students however well it is stored. Repeated
+  // imports left several copies of the same paper on one course, so each
+  // course keeps only the fullest copy of a title instead of listing three.
+  const countByQuizId = new Map();
+  for (const q of allQuestions) {
+    const key = String(q.quiz_id);
+    countByQuizId.set(key, (countByQuizId.get(key) || 0) + 1);
+  }
+  const bestByCourseTitle = new Map();
+  quizzes.forEach((quiz, index) => {
+    const row = quizRows[index];
+    if (!row.course_id) return;
+    const key = `${row.course_id}|${String(quiz.title || "").trim().toLowerCase()}`;
+    const count = countByQuizId.get(quiz.id) || 0;
+    const seen = bestByCourseTitle.get(key);
+    if (!seen || count > seen.count) {
+      bestByCourseTitle.set(key, { quiz_id: row.id, course_id: row.course_id, count });
+    }
+  });
+  const links = [...bestByCourseTitle.values()].map(({ quiz_id, course_id }) => ({
+    quiz_id,
+    course_id,
+  }));
 
   const quizIds = new Set(quizzes.map((q) => q.id));
   const questionRows = allQuestions
