@@ -72,10 +72,23 @@ export function extractCandidates(zipPath, destRoot, entries) {
   const chunkSize = 40; // keep the argv well under the Windows command limit
   for (let i = 0; i < entries.length; i += chunkSize) {
     const chunk = entries.slice(i, i + chunkSize);
-    execFileSync("unzip", ["-o", "-q", zipPath, ...chunk, "-d", destRoot], {
-      maxBuffer: 64 * 1024 * 1024,
-      stdio: "pipe",
-    });
+    try {
+      execFileSync("unzip", ["-o", "-q", zipPath, ...chunk, "-d", destRoot], {
+        maxBuffer: 64 * 1024 * 1024,
+        stdio: "pipe",
+      });
+    } catch {
+      // One entry unzip cannot address (an emoji in the name, a stale path)
+      // used to abort the whole folder. Extract the rest one by one instead.
+      for (const entry of chunk) {
+        try {
+          execFileSync("unzip", ["-o", "-q", zipPath, entry, "-d", destRoot], {
+            maxBuffer: 64 * 1024 * 1024,
+            stdio: "pipe",
+          });
+        } catch { /* this paper is simply skipped */ }
+      }
+    }
   }
 }
 

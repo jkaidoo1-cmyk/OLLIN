@@ -280,42 +280,45 @@ async function main() {
     }
   }
 
+  /**
+   * The database row for one local course row.
+   *
+   * Duplicate catalogue rows for the same programme, course and term are
+   * interchangeable, except that a coded row is the real offering: the
+   * code-less one must never be chosen over it. A course without a published
+   * code is still a course the class takes — the Uhall timetables only carry
+   * codes for the semesters they publish, so every second-semester course has
+   * none — so a code-less row is a valid target.
+   */
+  const dbCourseFor = (localCourse) => {
+    if (!localCourse) return null;
+    const programCode = String(programCodeById.get(localCourse.program_id) || "").toUpperCase();
+    const programId = programCode ? programIdByCode.get(programCode) : null;
+    const candidates = (
+      programId
+        ? courseIndex.get(
+            courseKey(programId, localCourse.name, localCourse.year, localCourse.semester)
+          ) || []
+        : []
+    )
+      .slice()
+      .sort((a, b) => Number(Boolean(b.code)) - Number(Boolean(a.code)));
+    return candidates[0]?.id ?? null;
+  };
+
   const unresolved = [];
   const quizRows = quizzes.map((quiz) => {
     const localCourse = quiz.course_id ? localCourseById.get(quiz.course_id) : null;
-    let courseId = null;
-    if (localCourse) {
-      const programId = programIdByCode.get(
-        String(programCodeById.get(localCourse.program_id) || "").toUpperCase()
-      );
-      const candidates = (
-        programId
-          ? courseIndex.get(
-              courseKey(programId, localCourse.name, localCourse.year, localCourse.semester)
-            ) || []
-          : []
-      )
-        .slice()
-        // Duplicate catalogue rows for the same programme, course and term are
-        // interchangeable, except that a coded row is the real offering: the
-        // code-less one must never be chosen over it.
-        .sort((a, b) => Number(Boolean(b.code)) - Number(Boolean(a.code)));
-      // A course without a published code is still a course the class takes —
-      // the Uhall timetables only carry codes for the semesters they publish,
-      // so every second-semester course has none. Skipping those is what left
-      // their quizzes stored but linked to nothing, and therefore invisible to
-      // the class that is sitting the paper.
-      if (candidates.length > 0) courseId = candidates[0].id;
-      else {
-        unresolved.push({
-          programme: String(programCodeById.get(localCourse.program_id) || "?"),
-          course: localCourse.name,
-          year: localCourse.year,
-          semester: localCourse.semester,
-          candidates: candidates.length,
-          reason: "no matching course row",
-        });
-      }
+    const courseId = dbCourseFor(localCourse);
+    if (localCourse && !courseId) {
+      unresolved.push({
+        programme: String(programCodeById.get(localCourse.program_id) || "?"),
+        course: localCourse.name,
+        year: localCourse.year,
+        semester: localCourse.semester,
+        candidates: 0,
+        reason: "no matching course row",
+      });
     }
     return pick(
       { ...quiz, id: uuidFrom(quiz.id), host_id: fallbackHost, course_id: courseId },
@@ -347,8 +350,30 @@ async function main() {
     quiz_id,
     course_id,
   }));
-
   const quizIds = new Set(quizzes.map((q) => q.id));
+
+  // A saved quiz belongs to every class that takes the course, not just the
+  // class it was filed against: the local link list already holds one entry per
+  // class row. Only the primary course above reaches the database otherwise, so
+  // the sibling classes never see the quiz. Map each local link to its database
+  // row and add the ones the primary link missed.
+  const localLinksPath = join(ROOT, ".ollin-saved-quizzes.json");
+  const localLinks = existsSync(localLinksPath)
+    ? JSON.parse(readFileSync(localLinksPath, "utf-8"))
+    : [];
+  const linkSeen = new Set(links.map((l) => `${l.quiz_id}|${l.course_id}`));
+  let siblingLinks = 0;
+  for (const link of localLinks) {
+    if (!quizIds.has(link.quiz_id)) continue;
+    const courseId = dbCourseFor(localCourseById.get(link.course_id));
+    if (!courseId) continue;
+    const quizId = uuidFrom(link.quiz_id);
+    const key = `${quizId}|${courseId}`;
+    if (linkSeen.has(key)) continue;
+    linkSeen.add(key);
+    links.push({ quiz_id: quizId, course_id: courseId });
+    siblingLinks++;
+  }
   const questionRows = allQuestions
     .filter((q) => quizIds.has(String(q.quiz_id)))
     .map((q) =>
@@ -360,7 +385,7 @@ async function main() {
 
   console.log(`quizzes: ${quizRows.length} (${quizRows.filter((q) => q.course_id).length} attached to a course)`);
   console.log(`questions: ${questionRows.length}`);
-  console.log(`course links: ${links.length}`);
+  console.log(`course links: ${links.length} (${siblingLinks} for sibling classes)`);
   console.log(`owning admin: ${fallbackHost}`);
   if (unresolved.length > 0) {
     console.log(`not attached to a course: ${unresolved.length}`);
