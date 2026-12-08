@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import { existsSync, readFileSync } from "fs";
+import { join } from "path";
 import {
   readSavedQuizzes,
   writeSavedQuizzes,
@@ -7,12 +9,49 @@ import {
 import { getSessionAdmin } from "@/lib/session";
 import { recordAdminAction } from "@/lib/audit";
 import { createAdminClient } from "@/lib/supabase/server";
+import { isEphemeralHost } from "@/lib/server-host";
+import { findCourse, siblingCourseIds } from "@/lib/course-siblings";
+import type { Course } from "@/lib/types";
 
 /**
  * Saved quiz↔course links.
  * - Supabase configured → read/write the `saved_quizzes` table (service-role writes).
  * - Otherwise → the server-side JSON file (single source of truth in file mode).
+ *
+ * A course exists once per class, each under that class's code, so a quiz saved
+ * to one class's row is written to every class's row for the same course — see
+ * course-siblings.ts. Otherwise the quiz reached whichever class the admin
+ * happened to pick and no other.
  */
+
+/** Courses from whichever store is live, for resolving a row's siblings. */
+async function loadCourses(): Promise<Course[]> {
+  const list: Course[] = [];
+  try {
+    const { getCourses } = await import("@/lib/data");
+    list.push(...(await getCourses(false)));
+  } catch { /* file mode, or the database is unreachable */ }
+  if (!isEphemeralHost()) {
+    try {
+      const path = join(process.cwd(), ".ollin-courses.json");
+      if (existsSync(path)) list.push(...(JSON.parse(readFileSync(path, "utf-8")) as Course[]));
+    } catch { /* optional store */ }
+  }
+  const byId = new Map<string, Course>();
+  for (const course of list) if (course?.id) byId.set(course.id, course);
+  return [...byId.values()];
+}
+
+/** The course ids a save to `courseId` has to reach. */
+async function targetsFor(courseId: string): Promise<string[]> {
+  try {
+    const courses = await loadCourses();
+    const course = findCourse(courses, courseId);
+    return siblingCourseIds(course, courses);
+  } catch {
+    return [];
+  }
+}
 
 async function sbReadSaved(): Promise<SavedQuizLink[] | null> {
   const supabase = await createAdminClient();
@@ -59,27 +98,48 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // The class the admin picked plus every other class that takes the same
+    // course, so each of them finds it under its own course code.
+    const targets = await targetsFor(course_id);
+    const courseIds = targets.length ? targets : [course_id];
+
     const supabase = await createAdminClient();
     if (supabase) {
       // Insert is idempotent thanks to the unique(quiz_id, course_id) constraint.
       const { error } = await supabase
         .from("saved_quizzes")
         .upsert(
-          { quiz_id, course_id },
+          courseIds.map((id) => ({ quiz_id, course_id: id })),
           { onConflict: "quiz_id,course_id", ignoreDuplicates: true }
         );
       if (error) throw new Error(error.message);
-      await recordAdminAction(request, admin, "quiz.save", "quiz", quiz_id, `Saved quiz to course ${course_id}`);
-      return NextResponse.json({ success: true });
+      await recordAdminAction(
+        request,
+        admin,
+        "quiz.save",
+        "quiz",
+        quiz_id,
+        `Saved quiz to course ${course_id} (+${courseIds.length - 1} other classes)`
+      );
+      return NextResponse.json({ success: true, course_ids: courseIds });
     }
 
     const links = readSavedQuizzes();
-    if (!links.some((l) => l.quiz_id === quiz_id && l.course_id === course_id)) {
-      links.push({ quiz_id, course_id, saved_at: new Date().toISOString() });
-      writeSavedQuizzes(links);
+    const at = new Date().toISOString();
+    for (const id of courseIds) {
+      if (links.some((l) => l.quiz_id === quiz_id && l.course_id === id)) continue;
+      links.push({ quiz_id, course_id: id, saved_at: at });
     }
-    await recordAdminAction(request, admin, "quiz.save", "quiz", quiz_id, `Saved quiz to course ${course_id}`);
-    return NextResponse.json({ success: true });
+    writeSavedQuizzes(links);
+    await recordAdminAction(
+      request,
+      admin,
+      "quiz.save",
+      "quiz",
+      quiz_id,
+      `Saved quiz to course ${course_id} (+${courseIds.length - 1} other classes)`
+    );
+    return NextResponse.json({ success: true, course_ids: courseIds });
   } catch (error) {
     return NextResponse.json(
       { error: error instanceof Error ? error.message : "Failed to save quiz" },

@@ -475,10 +475,24 @@ export async function syncLocalDataFromServer(): Promise<void> {
 }
 
 export async function saveQuizToCourse(quizId: string, courseId: string): Promise<void> {
+  // A shared course is stored once per class, each under its own code, so the
+  // quiz is filed under every class's row — not just the one that was picked.
+  // The server writes the same set; this keeps the local mirror in step without
+  // waiting for the round trip.
+  const { findCourse, siblingCourseIds } = await import("./course-siblings");
+  const courses = getLocalCourses();
+  const targets = siblingCourseIds(findCourse(courses, courseId), courses);
+  const courseIds = targets.length ? targets : [courseId];
+
   const saved = getSavedQuizzes();
-  // Don't duplicate
-  if (saved.some((s) => s.quiz_id === quizId && s.course_id === courseId)) return;
-  saved.push({ quiz_id: quizId, course_id: courseId, saved_at: new Date().toISOString() });
+  const at = new Date().toISOString();
+  let changed = false;
+  for (const id of courseIds) {
+    if (saved.some((s) => s.quiz_id === quizId && s.course_id === id)) continue;
+    saved.push({ quiz_id: quizId, course_id: id, saved_at: at });
+    changed = true;
+  }
+  if (!changed) return;
   writeSavedQuizzesLocal(saved);
   // Persist to server file so other browsers / students see it
   try {
