@@ -8,7 +8,7 @@ import { SkeletonList } from "@/components/Skeleton";
 import { QuizViewSwitcher } from "@/components/QuizViewSwitcher";
 import { useResource } from "@/lib/prefetch";
 import { loadQuizzes } from "@/lib/quizzes-sync";
-import { fetchAndSaveQuizBundle } from "@/lib/offline-quiz";
+import { fetchAndSaveQuizBundle, warmQuizPage } from "@/lib/offline-quiz";
 import { courseKey } from "@/lib/course-siblings";
 import { BookOpen, ChevronDown, Clock, Play, Search, Share2, Check } from "lucide-react";
 
@@ -16,6 +16,9 @@ interface CourseWithQuizzes {
   course: Course;
   quizzes: Quiz[];
 }
+
+/** Papers kept on the device from this list; the store caps its copies too. */
+const OFFLINE_QUIZ_LIMIT = 24;
 
 /**
  * Test quizzes — admin-saved quizzes for the student's courses.
@@ -243,12 +246,15 @@ export default function TestQuizzesPage() {
     const codes = coursesWithQuizzes
       .flatMap((c) => c.quizzes.map((q) => q.share_code))
       .filter(Boolean);
-    const unique = [...new Set(codes)].slice(0, 10);
+    // The bundle is the paper; the warmed screen is the link that opens it.
+    // Without both, tapping a quiz from this list offline reaches the offline
+    // notice instead of the quiz, so each listed quiz keeps both.
+    const unique = [...new Set(codes)].slice(0, OFFLINE_QUIZ_LIMIT);
 
     (async () => {
       for (const quizCode of unique) {
         if (cancelled || navigator.onLine === false) return;
-        await fetchAndSaveQuizBundle(quizCode);
+        if (await fetchAndSaveQuizBundle(quizCode)) warmQuizPage(quizCode);
       }
     })();
 

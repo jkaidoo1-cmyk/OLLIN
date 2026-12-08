@@ -26,7 +26,8 @@ const BUNDLE_PREFIX = "ollin_quiz_bundle:";
 const PENDING_KEY = "ollin_pending_attempts";
 /** A single stored paper is capped so one huge quiz cannot fill the origin. */
 const MAX_BUNDLE_BYTES = 900_000;
-const MAX_BUNDLES = 12;
+/** Enough for every quiz in a class's list, which is what the list warms. */
+const MAX_BUNDLES = 24;
 const MAX_PENDING = 20;
 
 export interface OfflineQuizBundle {
