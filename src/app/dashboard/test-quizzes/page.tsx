@@ -9,6 +9,7 @@ import { QuizViewSwitcher } from "@/components/QuizViewSwitcher";
 import { useResource } from "@/lib/prefetch";
 import { loadQuizzes } from "@/lib/quizzes-sync";
 import { fetchAndSaveQuizBundle } from "@/lib/offline-quiz";
+import { courseKey } from "@/lib/course-siblings";
 import { BookOpen, ChevronDown, Clock, Play, Search, Share2, Check } from "lucide-react";
 
 interface CourseWithQuizzes {
@@ -27,12 +28,20 @@ interface CourseWithQuizzes {
 /**
  * Group admin-saved quiz links under the courses this student may see.
  * Pure, so the cached paint and the delta refresh build the same list.
+ *
+ * A shared course is stored once per class (General Psychology is CE 251 for
+ * Computer Science, CH 251 for Chemistry, and so on), and a saved quiz is
+ * linked to every one of those rows. Rendering the rows as they come listed
+ * the same course once per class — the whole cohort's copies instead of the
+ * student's own courses — so the copies are merged back into one course and
+ * labelled with the code of the student's own class when it is known.
  */
 function buildCourseGroups(
   savedLinks: Array<{ quiz_id: string; course_id: string }>,
   allCourses: Course[],
   allQuizzes: Quiz[],
-  studentYear: number | null
+  studentYear: number | null,
+  studentProgramId: string | null
 ): CourseWithQuizzes[] {
   // Filter courses by the student's current year. The year comes from the
   // account on the server: reading the browser mirror meant a signed-in
@@ -52,10 +61,40 @@ function buildCourseGroups(
     courseMap.get(link.course_id)!.push(quiz);
   }
 
-  const result: CourseWithQuizzes[] = [];
+  // One entry per course: the class copies are the same course, not extra ones.
+  // Copies are merged by course rather than dropped, because a class whose own
+  // rows were never imported still has to reach its quizzes.
+  const groups = new Map<string, CourseWithQuizzes>();
   for (const course of yearCourses) {
     const quizzes = courseMap.get(course.id);
-    if (quizzes && quizzes.length > 0) result.push({ course, quizzes });
+    if (!quizzes || quizzes.length === 0) continue;
+
+    const key = `${courseKey(course.name)}|${course.year ?? ""}|${course.semester ?? ""}`;
+    const group = groups.get(key);
+    if (!group) {
+      groups.set(key, { course, quizzes: [...quizzes] });
+      continue;
+    }
+    // The row that belongs to the student's own class labels the course; any
+    // other copy stands in only when their class is unknown or has no row.
+    if (studentProgramId && course.program_id === studentProgramId && group.course.program_id !== studentProgramId) {
+      group.course = course;
+    }
+    group.quizzes.push(...quizzes);
+  }
+
+  // The same past-question set can be stored as one copy per class row; the
+  // student needs it once, so keep a single copy of each title.
+  const result: CourseWithQuizzes[] = [];
+  for (const group of groups.values()) {
+    const seen = new Set<string>();
+    const unique = group.quizzes.filter((quiz) => {
+      const title = courseKey(quiz.title) || quiz.id;
+      if (seen.has(title)) return false;
+      seen.add(title);
+      return true;
+    });
+    result.push({ course: group.course, quizzes: unique });
   }
   return result;
 }
@@ -125,14 +164,21 @@ export default function TestQuizzesPage() {
   );
 
   const [year, setYear] = useState<number | null>(null);
+  const [programId, setProgramId] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
     getCurrentUser()
       .then((u) => {
-        if (alive) setYear(u?.currentYear ?? null);
+        if (alive) {
+          setYear(u?.currentYear ?? null);
+          setProgramId(u?.programId ?? null);
+        }
       })
       .catch(() => {
-        if (alive) setYear(null);
+        if (alive) {
+          setYear(null);
+          setProgramId(null);
+        }
       });
     return () => {
       alive = false;
@@ -142,8 +188,8 @@ export default function TestQuizzesPage() {
   const loading = quizzesLoading || savedLoading || coursesLoading;
 
   const coursesWithQuizzes = useMemo(
-    () => (loading ? [] : buildCourseGroups(savedLinks || [], courses || [], quizzes || [], year)),
-    [loading, savedLinks, courses, quizzes, year]
+    () => (loading ? [] : buildCourseGroups(savedLinks || [], courses || [], quizzes || [], year, programId)),
+    [loading, savedLinks, courses, quizzes, year, programId]
   );
 
   // Save each listed quiz on this device, so the whole study list can be

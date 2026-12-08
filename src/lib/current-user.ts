@@ -8,6 +8,8 @@ export interface CurrentUser {
   isGuest: boolean;
   /** The class year the catalogue is filtered by; null when the account has none. */
   currentYear: number | null;
+  /** The programme (class) the student belongs to; null when unset. */
+  programId: string | null;
   /** 1 or 2, the semester the student is sitting; null when unset. */
   currentSemester: number | null;
 }
@@ -35,6 +37,7 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
           isGuest: false,
           currentYear:
             typeof data.user.current_year === "number" ? data.user.current_year : null,
+          programId: typeof data.user.program_id === "string" ? data.user.program_id : null,
           currentSemester:
             typeof data.user.current_semester === "number" ? data.user.current_semester : null,
         };
@@ -52,6 +55,7 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
         email: localUser.email ?? null,
         isGuest: false,
         currentYear: typeof localUser.current_year === "number" ? localUser.current_year : null,
+        programId: localUser.program_id ?? null,
         currentSemester:
           typeof localUser.current_semester === "number" ? localUser.current_semester : null,
       };
@@ -71,6 +75,10 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
       email: data.user.email ?? null,
       isGuest: false,
       currentYear: typeof metaYear === "number" ? metaYear : null,
+      programId:
+        typeof data.user.user_metadata?.program_id === "string"
+          ? data.user.user_metadata.program_id
+          : null,
       currentSemester: typeof metaSemester === "number" ? metaSemester : null,
     };
   } catch {
