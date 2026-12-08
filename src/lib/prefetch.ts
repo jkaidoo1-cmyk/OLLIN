@@ -12,9 +12,10 @@ import { useEffect, useRef, useState } from "react";
  *   - `useResource(key, fetcher)` renders whatever is cached immediately. If
  *     that copy is older than the key's TTL, the fetch still runs in the
  *     background and the page updates when it lands (stale-while-revalidate).
- *   - Entries also live in `sessionStorage`, so a reload, a restored tab or a
- *     PWA relaunch reuses them instead of repeating every request. They die
- *     with the tab, so nothing stale survives into the next day.
+ *   - Entries also live in `localStorage`, so a reload, a restored tab or a
+ *     relaunched installed app reuses them instead of repeating every request
+ *     — and still has its lists when it opens with no connection. A TTL bounds
+ *     how old an entry may be before the server is asked again.
  *   - `invalidateResource(key)` drops a key (memory + storage) after a
  *     mutation; `clearResourceCache()` empties everything on login/logout so
  *     one account's lists can never be shown to the next person on a device.
@@ -31,7 +32,7 @@ interface Entry<T = unknown> {
 }
 
 const STORE_PREFIX = "ollin:resource:";
-/** sessionStorage entry ceiling — a runaway payload should not be persisted. */
+/** Persisted entry ceiling — a runaway payload should not be stored. */
 const MAX_PERSISTED_BYTES = 120_000;
 
 /** How long a cached copy is trusted without asking the server again. */
@@ -71,7 +72,10 @@ function isFresh(key: string, at: number): boolean {
 function store(): Storage | null {
   try {
     if (typeof window === "undefined") return null;
-    return window.sessionStorage;
+    // localStorage, not sessionStorage: an installed app opens in a fresh
+    // browsing session, so anything per-tab is gone exactly when offline needs
+    // it. Fall back to sessionStorage where local storage is blocked.
+    return window.localStorage ?? window.sessionStorage;
   } catch {
     return null; // storage disabled (private mode, blocked cookies)
   }

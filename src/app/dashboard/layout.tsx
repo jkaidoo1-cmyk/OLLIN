@@ -11,7 +11,8 @@ import { useEffect, useState } from "react";
 import { Bell } from "lucide-react";
 import { warmAll, warmResource } from "@/lib/prefetch";
 import { loadMyQuizzes, loadQuizzes } from "@/lib/quizzes-sync";
-import { warmOfflinePages } from "@/lib/offline";
+import { warmOfflinePages, markOfflineOwner } from "@/lib/offline";
+import { recallSession, rememberSession } from "@/lib/offline-session";
 import { flushPendingAttempts } from "@/lib/offline-quiz";
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
@@ -50,6 +51,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       }
 
       // Use the app's session cookie (works in both local and Supabase mode).
+      let unreachable = false;
       try {
         // Shared with the dashboard page, which needs the same answer — one
         // request per page load instead of two 1-2s round trips.
@@ -59,6 +61,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           return { ok: res.ok, ...data };
         });
         if (meData?.ok && meData.user) {
+          // Remember who these screens belong to: offline nothing can be
+          // asked, and without this the app looked signed out.
+          rememberSession(meData.user);
+          markOfflineOwner(meData.user.email || meData.user.id);
           // Admins go to the admin console (except on the quiz edit page).
           if (meData.user.role === "admin" && !adminMayStay) {
             router.replace("/admin");
@@ -66,7 +72,15 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           }
           return;
         }
-      } catch { /* fall through */ }
+        // An empty answer with no connection is not a signed-out answer.
+        unreachable = typeof navigator !== "undefined" && navigator.onLine === false;
+      } catch {
+        unreachable = true;
+      }
+      // Offline, the account last signed in on this device stands in, so the
+      // cached screens render instead of a login screen that can't sign anyone
+      // in without a connection.
+      if (unreachable && recallSession()) return;
       if (!supabase) { router.push("/login"); return; }
       const { data } = await supabase.auth.getUser();
       if (!data.user) {

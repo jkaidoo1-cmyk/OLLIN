@@ -23,15 +23,41 @@ export function warmOfflinePages(): void {
     });
 }
 
+/** Whose data the offline copies belong to (email, or id when there is none). */
+const OWNER_KEY = "ollin:offline-owner";
+
+/** Record the account the cached pages and API responses were fetched for. */
+export function markOfflineOwner(owner: string): void {
+  if (typeof window === "undefined" || !owner) return;
+  try {
+    window.localStorage.setItem(OWNER_KEY, owner);
+  } catch {
+    /* storage blocked */
+  }
+}
+
+function offlineOwner(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.localStorage.getItem(OWNER_KEY);
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Delete every offline copy this app keeps.
  *
- * Called on login and logout: the cache is per origin, not per user, so
- * without this the next person to sign in on the same device could open a
- * cached page of the previous account's quizzes and attempts. The worker
- * refills it on the next dashboard visit.
+ * The cache is per origin, not per user, so a different person signing in on
+ * the same device would otherwise open the previous account's cached quizzes
+ * and attempts. Pass the account that is signing in: when the copies already
+ * belong to them they are kept, because they are the only data an offline
+ * launch has. Clearing also drops the marker, so the next sign-in refills from
+ * scratch.
  */
-export async function clearOfflineData(): Promise<void> {
+export async function clearOfflineData(keepFor?: string | null): Promise<void> {
+  if (keepFor && offlineOwner() === keepFor) return;
+
   // Papers saved on the device (with their answer keys) and results waiting to
   // be filed belong to the account that stored them.
   try {
@@ -39,6 +65,11 @@ export async function clearOfflineData(): Promise<void> {
     clearOfflineQuizData();
   } catch {
     /* storage unavailable */
+  }
+  try {
+    window.localStorage.removeItem(OWNER_KEY);
+  } catch {
+    /* storage blocked */
   }
   if (typeof caches === "undefined") return;
   try {

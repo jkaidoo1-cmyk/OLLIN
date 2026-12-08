@@ -86,8 +86,10 @@ export default function SignupPage() {
       }
 
       // Same cache reset as login: resource caches are per origin, not per user.
+      // A brand-new account has nothing cached, so everything goes.
       clearResourceCache();
       void clearOfflineData();
+      (await import("@/lib/offline-session")).rememberSession(data.user);
       if (data.local) enableLocalMode(data.user);
 
       router.push(data.user.role === "admin" ? "/admin" : "/dashboard");

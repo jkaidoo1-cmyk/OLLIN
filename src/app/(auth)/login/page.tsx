@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { enableLocalMode } from "@/lib/local";
 import { clearResourceCache } from "@/lib/prefetch";
-import { clearOfflineData } from "@/lib/offline";
+import { clearOfflineData, markOfflineOwner } from "@/lib/offline";
+import { rememberSession, recallSession } from "@/lib/offline-session";
 import { BrandMark, BrandSpinner } from "@/components/Logo";
 import { Eye, EyeOff } from "lucide-react";
 import { usePendingAction } from "@/lib/use-pending-action";
@@ -56,10 +57,14 @@ export default function LoginPage() {
 
       // The warm cache is keyed by resource, not by user: drop whatever the
       // previous account on this tab left behind before this session starts
-      // filling it. The service worker's offline copies are per origin for the
-      // same reason, so they go too — it refills them for this account.
+      // filling it. The offline copies are per origin too, but they belong to
+      // this account's own device — keeping them is what lets the app open
+      // offline after signing in again.
+      const owner = data.user.email || data.user.id;
       clearResourceCache();
-      void clearOfflineData();
+      void clearOfflineData(owner);
+      rememberSession(data.user);
+      markOfflineOwner(owner);
 
       if (data.local) {
         enableLocalMode(data.user);
@@ -75,6 +80,16 @@ export default function LoginPage() {
       router.push("/dashboard");
       router.refresh();
     } catch {
+      // No connection, so the server can't check the password. The account
+      // remembered on this device can still open — only its own cached data is
+      // reachable, and every online request stays gated by the session cookie.
+      const known = recallSession();
+      if (known?.email && known.email.toLowerCase() === email.trim().toLowerCase()) {
+        markOfflineOwner(known.email);
+        router.push("/dashboard");
+        router.refresh();
+        return;
+      }
       setError("Unable to reach the server. Please try again.");
       end();
     }

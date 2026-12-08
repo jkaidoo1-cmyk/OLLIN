@@ -6,6 +6,7 @@ import Link from "next/link";
 import { isLocalMode, getLocalAttempts, getLocalUser } from "@/lib/local";
 import { SkeletonText, SkeletonStats } from "@/components/Skeleton";
 import { warmResource } from "@/lib/prefetch";
+import { recallSession } from "@/lib/offline-session";
 import { loadQuizzes } from "@/lib/quizzes-sync";
 import { Quiz, QuizAttempt } from "@/lib/types";
 import { Plus, ArrowRight, ArrowUpRight, ClipboardList } from "lucide-react";
@@ -82,7 +83,8 @@ export default function DashboardPage() {
       // Deployed: the app's own signed session cookie is the session. Checking
       // Supabase auth first bounced every signed-in student back to /login, so
       // signing in looked like the site hanging and then looping.
-      let me: { id: string; email?: string; full_name?: string | null } | null = null;
+      let me: { id: string; email?: string | null; full_name?: string | null } | null = null;
+      let unreachable = false;
       try {
         // The layout asks the same question on mount; the warm cache means this
         // resolves without a second round trip.
@@ -92,7 +94,18 @@ export default function DashboardPage() {
           return { ok: res.ok, ...body };
         });
         if (data?.ok && data.user) me = data.user;
-      } catch { /* offline — treated as signed out below */ }
+        unreachable = typeof navigator !== "undefined" && navigator.onLine === false;
+      } catch { unreachable = true; }
+
+      if (!me && unreachable) {
+        // Offline: the account remembered on this device is the one whose
+        // cached quizzes and attempts are on it. Show them instead of a login
+        // screen that cannot sign anyone in.
+        const known = recallSession();
+        if (known) {
+          me = { id: known.id, email: known.email, full_name: known.full_name };
+        }
+      }
 
       if (!me) {
         router.push("/login");

@@ -9,6 +9,8 @@
  * fetches a list it already has.
  */
 
+import { isNetworkError } from "./client-errors";
+
 /** More ids than this and the request URL gets unwieldy — ask for the full list. */
 export const MAX_KNOWN_IDS = 200;
 
@@ -42,7 +44,19 @@ export async function fetchListDelta<T extends { id: string }>(
   }
   const query = params.toString();
 
-  const res = await fetch(query ? `${endpoint}?${query}` : endpoint, { headers });
+  let res: Response;
+  try {
+    res = await fetch(query ? `${endpoint}?${query}` : endpoint, { headers });
+  } catch (error) {
+    // No connection: report "nothing changed" so the caller keeps the cached
+    // rows. Throwing here is what emptied every list offline — the page then
+    // had nothing to show and fell back to a signed-out redirect. HTTP errors
+    // below still throw, so a real failure is not disguised as no change.
+    if (isNetworkError(error)) {
+      return { changed: [], removed: [], full: false, syncedAt };
+    }
+    throw error;
+  }
   if (res.status === 401) throw new Error("Please sign in again.");
   if (!res.ok) throw new Error(`delta ${res.status}`);
   const payload = await res.json();

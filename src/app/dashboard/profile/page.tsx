@@ -266,6 +266,8 @@ export default function ProfilePage() {
       clearResourceCache();
       const { clearOfflineData } = await import("@/lib/offline");
       await clearOfflineData();
+      const { forgetSession } = await import("@/lib/offline-session");
+      forgetSession();
     } catch { /* offline — the cookie may survive, but nothing else will */ }
     if (isLocalMode()) disableLocalMode();
     clearLocalUser();
