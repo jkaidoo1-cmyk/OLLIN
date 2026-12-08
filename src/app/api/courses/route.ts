@@ -29,7 +29,48 @@ function writeLocalCourses(courses: unknown[]) {
   try { writeFileSync(getCoursesPath(), JSON.stringify(courses, null, 2)); } catch { /* read-only fs */ }
 }
 
-// GET — list all courses
+/**
+ * The signed-in student's class, read server-side.
+ *
+ * The quizzes list has to show a student the courses their own class sits this
+ * term, and a client-side guess is only as good as the browser's copy of the
+ * account: when that came back without a programme the list fell back to every
+ * class's courses, which is how Mechanical's MC 277 reached Chemical
+ * Engineering students.
+ */
+async function studentScope() {
+  try {
+    const { getSessionUserFromCookieStore } = await import("@/lib/session");
+    const user = await getSessionUserFromCookieStore();
+    if (!user) return null;
+    const { readLocalUsers } = await import("@/lib/local-users-store");
+    const stored = readLocalUsers().find((u) => u.id === user.id);
+    if (stored) {
+      return {
+        programId: stored.program_id ?? null,
+        year: typeof stored.current_year === "number" ? stored.current_year : null,
+        semester: typeof stored.current_semester === "number" ? stored.current_semester : null,
+      };
+    }
+    const { createAdminClient } = await import("@/lib/supabase/server");
+    const supabase = await createAdminClient();
+    if (!supabase) return null;
+    const { data } = await supabase
+      .from("profiles")
+      .select("program_id, current_year, current_semester")
+      .eq("id", user.id)
+      .single();
+    return {
+      programId: data?.program_id ?? null,
+      year: typeof data?.current_year === "number" ? data.current_year : null,
+      semester: typeof data?.current_semester === "number" ? data.current_semester : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+// GET — list all courses (or only the caller's own, with ?mine=1)
 export async function GET(request: NextRequest) {
   try {
     // On a serverless host the file store is not durable, so a local-mode
@@ -43,10 +84,31 @@ export async function GET(request: NextRequest) {
     const bySemester = (list: any[]) =>
       semester === undefined ? list : list.filter((c: any) => c.semester === semester);
 
+    /** The caller's own class and term: their programme's rows, this year, now. */
+    const forStudent = async (list: any[]) => {
+      if (request.nextUrl.searchParams.get("mine") !== "1") return list;
+      const scope = await studentScope();
+      if (!scope) return list;
+      const sameYear = (c: any) => scope.year == null || c.year == null || c.year === scope.year;
+      // The year applies either way: a second-year student never sits a
+      // first- or third-year course, whichever class they are in.
+      let rows = scope.year == null ? list : list.filter(sameYear);
+      const mineThisYear = scope.programId
+        ? rows.filter((c: any) => c.program_id === scope.programId)
+        : [];
+      if (scope.programId && mineThisYear.length) {
+        rows = rows.filter((c: any) => !c.program_id || c.program_id === scope.programId);
+        if (scope.semester != null) {
+          rows = rows.filter((c: any) => !c.semester || c.semester === scope.semester);
+        }
+      }
+      return rows;
+    };
+
     if (local) {
       const all = readLocalCourses();
       const courses = !programId ? all : all.filter((c: any) => c.program_id === programId || !c.program_id);
-      return NextResponse.json({ courses: bySemester(courses) });
+      return NextResponse.json({ courses: await forStudent(bySemester(courses)) });
     }
 
     const { getCourses } = await import("@/lib/data");
@@ -70,13 +132,13 @@ export async function GET(request: NextRequest) {
           knownCodes.add(code);
         }
       } catch { /* file store optional */ }
-      return NextResponse.json({ courses: bySemester(courses) });
+      return NextResponse.json({ courses: await forStudent(bySemester(courses)) });
     } catch (err) {
       // Where the disk persists, the file store is a real fallback.
       if (!isEphemeralHost()) {
         const all = readLocalCourses();
         const courses = !programId ? all : all.filter((c: any) => c.program_id === programId || !c.program_id);
-        return NextResponse.json({ courses: bySemester(courses) });
+        return NextResponse.json({ courses: await forStudent(bySemester(courses)) });
       }
       // Serverless: no durable file exists, so an empty per-instance list would
       // read as "the courses were deleted". Fail loudly instead.

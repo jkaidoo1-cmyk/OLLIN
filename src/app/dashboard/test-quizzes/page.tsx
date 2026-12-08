@@ -183,7 +183,10 @@ export default function TestQuizzesPage() {
   const { data: courses, loading: coursesLoading } = useResource<Course[]>(
     "courses",
     async () => {
-      const res = await fetch("/api/courses");
+      // `mine=1` narrows the list on the server to the caller's own class and
+      // term, so the page cannot fall back to another class's courses when the
+      // browser's copy of the account lacks a programme.
+      const res = await fetch("/api/courses?mine=1");
       const data = await res.json().catch(() => ({ courses: [] }));
       return data.courses || [];
     }
