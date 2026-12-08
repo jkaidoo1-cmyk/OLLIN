@@ -41,7 +41,8 @@ function buildCourseGroups(
   allCourses: Course[],
   allQuizzes: Quiz[],
   studentYear: number | null,
-  studentProgramId: string | null
+  studentProgramId: string | null,
+  studentSemester: number | null
 ): CourseWithQuizzes[] {
   // Filter courses by the student's current year. The year comes from the
   // account on the server: reading the browser mirror meant a signed-in
@@ -50,6 +51,31 @@ function buildCourseGroups(
   const yearCourses = studentYear
     ? allCourses.filter((c) => !c.year || c.year === studentYear)
     : allCourses;
+
+  // A course belongs to the classes that are offering it in their term. The
+  // catalogue stores one row per class per term, so a row for another class is
+  // a course this student is not sitting: Mine Machinery and Chemical
+  // Thermodynamics were showing to Computer Science students for that reason.
+  // When the class has no rows for the term (a class the catalogue has not
+  // imported yet) nothing is hidden — an empty list would be worse.
+  const myRows = studentProgramId
+    ? allCourses.filter((c) => c.program_id === studentProgramId)
+    : [];
+  const myYearRows = myRows.filter(
+    (c) => studentYear == null || c.year == null || c.year === studentYear
+  );
+
+  let visible = yearCourses;
+  if (studentProgramId && myYearRows.length) {
+    visible = visible.filter((c) => !c.program_id || c.program_id === studentProgramId);
+    // A class sits one semester at a time: the other semester's courses are
+    // next term's work, not this term's. Once the class is known for this
+    // year its term is trusted even when it has no rows for that semester yet
+    // — showing last semester's courses instead is the mistake being fixed.
+    if (studentSemester != null) {
+      visible = visible.filter((c) => !c.semester || c.semester === studentSemester);
+    }
+  }
 
   // Group admin-saved quizzes under their courses
   const quizById = new Map(allQuizzes.map((q) => [q.id, q]));
@@ -65,7 +91,7 @@ function buildCourseGroups(
   // Copies are merged by course rather than dropped, because a class whose own
   // rows were never imported still has to reach its quizzes.
   const groups = new Map<string, CourseWithQuizzes>();
-  for (const course of yearCourses) {
+  for (const course of visible) {
     const quizzes = courseMap.get(course.id);
     if (!quizzes || quizzes.length === 0) continue;
 
@@ -165,6 +191,7 @@ export default function TestQuizzesPage() {
 
   const [year, setYear] = useState<number | null>(null);
   const [programId, setProgramId] = useState<string | null>(null);
+  const [semester, setSemester] = useState<number | null>(null);
   useEffect(() => {
     let alive = true;
     getCurrentUser()
@@ -172,12 +199,14 @@ export default function TestQuizzesPage() {
         if (alive) {
           setYear(u?.currentYear ?? null);
           setProgramId(u?.programId ?? null);
+          setSemester(u?.currentSemester ?? null);
         }
       })
       .catch(() => {
         if (alive) {
           setYear(null);
           setProgramId(null);
+          setSemester(null);
         }
       });
     return () => {
@@ -188,8 +217,18 @@ export default function TestQuizzesPage() {
   const loading = quizzesLoading || savedLoading || coursesLoading;
 
   const coursesWithQuizzes = useMemo(
-    () => (loading ? [] : buildCourseGroups(savedLinks || [], courses || [], quizzes || [], year, programId)),
-    [loading, savedLinks, courses, quizzes, year, programId]
+    () =>
+      loading
+        ? []
+        : buildCourseGroups(
+            savedLinks || [],
+            courses || [],
+            quizzes || [],
+            year,
+            programId,
+            semester
+          ),
+    [loading, savedLinks, courses, quizzes, year, programId, semester]
   );
 
   // Save each listed quiz on this device, so the whole study list can be
