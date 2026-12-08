@@ -109,15 +109,15 @@ function buildCourseGroups(
     group.quizzes.push(...quizzes);
   }
 
-  // The same past-question set can be stored as one copy per class row; the
-  // student needs it once, so keep a single copy of each title.
+  // A quiz can be linked to several of the class rows merged above, so keep it
+  // once — but by id, never by title: two different papers of one subject can
+  // carry the same title, and both belong to the student.
   const result: CourseWithQuizzes[] = [];
   for (const group of groups.values()) {
     const seen = new Set<string>();
     const unique = group.quizzes.filter((quiz) => {
-      const title = courseKey(quiz.title) || quiz.id;
-      if (seen.has(title)) return false;
-      seen.add(title);
+      if (seen.has(quiz.id)) return false;
+      seen.add(quiz.id);
       return true;
     });
     result.push({ course: group.course, quizzes: unique });
