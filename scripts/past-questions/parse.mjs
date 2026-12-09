@@ -119,6 +119,12 @@ export function parseMcqs(rawText, options = {}) {
     // Continuation of whatever came last: an option's wrapped text, or the
     // stem while no options have started yet.
     if (current.optionLines.length) {
+      // A printed explanation runs over many lines and belongs to no option.
+      if (/^explanation\b/i.test(line)) {
+        current.explaining = true;
+        continue;
+      }
+      if (current.explaining) continue;
       const last = current.optionLines[current.optionLines.length - 1];
       last.text = `${last.text} ${line}`.trim();
     } else {

@@ -27,7 +27,7 @@
  */
 
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { extname, join } from "node:path";
 import { randomBytes } from "node:crypto";
 import {
   describeEntry,
@@ -305,6 +305,177 @@ for (const name of zips.sort()) {
       );
     }
   }
+}
+
+// ─── Loose files ────────────────────────────────────────────────────
+// Papers that sit at the top of the archive folder and are named after their
+// subject ("Applied Electricity [Nov 2015]@SirJOHNSON.pdf") instead of being
+// filed in a course folder. A name is matched only when the whole course name
+// is in it; a name with no course in it is left alone rather than guessed.
+
+const ROMAN_NUMERALS = { ii: "2", iii: "3", iv: "4", v: "5", vi: "6" };
+const NAME_NOISE = new Set(["and", "the", "of", "in", "for", "on", "to", "a"]);
+
+/** Lower-case words with roman numerals made digits, so "II" and "2" agree. */
+function nameTokens(text) {
+  return String(text || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .split(" ")
+    .map((w) => ROMAN_NUMERALS[w] || w)
+    .filter((w) => w && !NAME_NOISE.has(w));
+}
+
+const COURSE_TOKENS = courses.map((row) => ({ row, tokens: nameTokens(row.name) }));
+
+/** The course a file name belongs to, or null when the name does not say. */
+function courseForFile(fileName) {
+  const stem = fileName.slice(0, fileName.lastIndexOf("."));
+  const wordSet = new Set(nameTokens(stem));
+  let best = null;
+  let tied = false;
+  for (const { row, tokens } of COURSE_TOKENS) {
+    if (!tokens.length || !tokens.every((w) => wordSet.has(w))) continue;
+    if (!best || tokens.length > best.tokens.length) {
+      best = { row, tokens };
+      tied = false;
+    } else if (
+      tokens.length === best.tokens.length &&
+      words(row.name) !== words(best.row.name)
+    ) {
+      // Two different courses fit the name equally well: do not pick one.
+      tied = true;
+    }
+  }
+  return tied || !best ? null : best.row;
+}
+
+/** The term most of a subject's class rows sit in. */
+function termFor(subject) {
+  const same = courses.filter((c) => words(c.name) === words(subject));
+  const counts = new Map();
+  for (const c of same) {
+    const key = `${c.year}/${c.semester}`;
+    counts.set(key, (counts.get(key) || 0) + 1);
+  }
+  const best = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
+  if (!best) return null;
+  const [level, semester] = best[0].split("/").map(Number);
+  return { level, semester };
+}
+
+if (!process.argv.includes("--no-loose")) {
+  const TEXT_EXT = new Set([".pdf", ".docx", ".doc", ".txt"]);
+  const loose = readdirSync(ARCHIVE_DIR, { withFileTypes: true })
+    .filter((e) => e.isFile() && TEXT_EXT.has(extname(e.name).toLowerCase()))
+    .map((e) => e.name)
+    .sort();
+
+  // One quiz per subject, however many papers of it sit loose in the folder.
+  const bySubject = new Map();
+  let unnamed = 0;
+
+  for (const name of loose) {
+    const row = courseForFile(name);
+    if (!row) {
+      unnamed++;
+      continue;
+    }
+    const subject = row.name;
+    if (COURSE_FILTER.length && !COURSE_FILTER.some((f) => subject.toUpperCase().includes(f))) {
+      continue;
+    }
+    const term = termFor(subject);
+    if (!term) continue;
+    if (LEVEL && term.level !== LEVEL) continue;
+
+    const rows = rowsFor(subject, term.level, term.semester);
+    if (!rows.length) {
+      plan.push({ file: name, subject, status: "no-course-row" });
+      continue;
+    }
+
+    const { text } = await extractText(join(ARCHIVE_DIR, name)).catch(() => ({ text: "" }));
+    if (!text) {
+      plan.push({ file: name, subject, status: "unreadable" });
+      continue;
+    }
+    const fileQuestions = parseMcqs(text, { maxQuestions: 400 }).questions;
+    if (!fileQuestions.length) {
+      plan.push({ file: name, subject, status: "no-questions" });
+      continue;
+    }
+
+    const key = `${subject}|${term.level}|${term.semester}`;
+    if (!bySubject.has(key)) {
+      bySubject.set(key, { subject, ...term, rows, parsed: [], sources: [], seen: new Set() });
+    }
+    const group = bySubject.get(key);
+    let kept = 0;
+    for (const q of fileQuestions) {
+      const stem = stemKey(q.question);
+      if (group.seen.has(stem) || storedStems.has(stem)) continue;
+      group.seen.add(stem);
+      group.parsed.push(q);
+      kept++;
+    }
+    if (kept) group.sources.push(`${name} (${kept})`);
+  }
+
+  for (const group of bySubject.values()) {
+    if (group.parsed.length < 3) {
+      plan.push({
+        file: group.sources[0] || group.subject,
+        subject: group.subject,
+        status: "no-usable-paper",
+        questions: group.parsed.length,
+      });
+      continue;
+    }
+    const kept = group.parsed.slice(0, MAX_QUESTIONS);
+    if (APPLY) {
+      const result = saveQuiz({
+        subject: group.subject,
+        level: group.level,
+        semester: group.semester,
+        rows: group.rows,
+        parsed: kept,
+        sources: group.sources,
+      });
+      write(".ollin-quizzes.json", quizzes);
+      write(".ollin-questions.json", questions);
+      write(".ollin-saved-quizzes.json", links);
+      for (const q of kept) storedStems.add(stemKey(q.question));
+      saved++;
+      plan.push({
+        subject: group.subject,
+        level: group.level,
+        semester: group.semester,
+        status: "saved",
+        ...result,
+        questions: kept.length,
+      });
+      console.log(
+        `  + ${group.subject} (L${group.level} S${group.semester}): ${kept.length} questions, ` +
+          `${result.rows} class row(s) — ${result.title}`
+      );
+    } else {
+      plan.push({
+        subject: group.subject,
+        level: group.level,
+        semester: group.semester,
+        status: "would-save",
+        questions: kept.length,
+        rows: group.rows.length,
+      });
+      console.log(
+        `  ~ ${group.subject} (L${group.level} S${group.semester}): ${kept.length} questions, ` +
+          `${group.rows.length} class row(s)`
+      );
+    }
+  }
+
+  if (unnamed) console.log(`\nloose files with no course in the name: ${unnamed} (left alone)`);
 }
 
 writeFileSync(
