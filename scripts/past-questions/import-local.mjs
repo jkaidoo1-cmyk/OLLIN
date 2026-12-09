@@ -328,10 +328,9 @@ function nameTokens(text) {
 
 const COURSE_TOKENS = courses.map((row) => ({ row, tokens: nameTokens(row.name) }));
 
-/** The course a file name belongs to, or null when the name does not say. */
-function courseForFile(fileName) {
-  const stem = fileName.slice(0, fileName.lastIndexOf("."));
-  const wordSet = new Set(nameTokens(stem));
+/** The course a phrase names, or null when the phrase does not say. */
+function courseForPhrase(phrase) {
+  const wordSet = new Set(nameTokens(phrase));
   let best = null;
   let tied = false;
   for (const { row, tokens } of COURSE_TOKENS) {
@@ -348,6 +347,52 @@ function courseForFile(fileName) {
     }
   }
   return tied || !best ? null : best.row;
+}
+
+const courseForFile = (fileName) =>
+  courseForPhrase(fileName.slice(0, fileName.lastIndexOf(".")));
+
+/** A subject the first lines of a paper name in plain words.
+ *  These are topics whose own title is not a course name ("Cyber Security
+ *  Questions and Answers", "Machine Design MCQ"), so the topic stands in. */
+const TOPIC_HINTS = [
+  { re: /cyber\s*security|email\s*security|password\s*security|deep\s*web|darknet|security\s*essentials|security\s*tools/i, subject: "Information and Cyber Security" },
+  { re: /safety\s*management\s*systems?\b/i, subject: "Introduction To Safety Management" },
+  { re: /machine\s*design/i, subject: "Machine Design I" },
+  { re: /thermodynamics/i, subject: "Principles of Thermodynamics" },
+  { re: /\bmatlab\b/i, subject: "Programming in Matlab/Simulink" },
+  { re: /environmental\s*(?:engineering|science)/i, subject: "Principles of Environmental Engineering" },
+];
+
+/** A course row for an exact subject name. */
+function rowForSubject(subject) {
+  return courses.find((c) => words(c.name) === words(subject)) || null;
+}
+
+/**
+ * The course a paper's own text names. An exam prints "Course Name:" and the
+ * title in its header; an answered quiz names the topic in its first lines.
+ * Nothing is guessed: a paper with no course and no known topic stays out.
+ */
+function courseForText(text) {
+  const head = text.slice(0, 1500);
+
+  const line = head.match(/course\s*(?:name|title)\s*[:\-]\s*([^\n]{3,80})/i);
+  if (line) {
+    const row = courseForPhrase(line[1]);
+    if (row) return row;
+  }
+
+  for (const hint of TOPIC_HINTS) {
+    if (!hint.re.test(head)) continue;
+    const row = rowForSubject(hint.subject);
+    if (row) return row;
+  }
+
+  // Last: the course title printed as the heading of the paper. One common
+  // word is not enough evidence, so that needs a name of two words or more.
+  const row = courseForPhrase(text.slice(0, 800));
+  return row && nameTokens(row.name).length >= 2 ? row : null;
 }
 
 /** The term most of a subject's class rows sit in. */
@@ -376,7 +421,14 @@ if (!process.argv.includes("--no-loose")) {
   let unnamed = 0;
 
   for (const name of loose) {
-    const row = courseForFile(name);
+    const { text } = await extractText(join(ARCHIVE_DIR, name)).catch(() => ({ text: "" }));
+    if (!text) {
+      plan.push({ file: name, status: "unreadable" });
+      continue;
+    }
+
+    // The file name first, then the header or topic inside the paper.
+    const row = courseForFile(name) || courseForText(text);
     if (!row) {
       unnamed++;
       continue;
@@ -395,11 +447,6 @@ if (!process.argv.includes("--no-loose")) {
       continue;
     }
 
-    const { text } = await extractText(join(ARCHIVE_DIR, name)).catch(() => ({ text: "" }));
-    if (!text) {
-      plan.push({ file: name, subject, status: "unreadable" });
-      continue;
-    }
     const fileQuestions = parseMcqs(text, { maxQuestions: 400 }).questions;
     if (!fileQuestions.length) {
       plan.push({ file: name, subject, status: "no-questions" });
