@@ -66,6 +66,10 @@ function questionStart(line) {
 export function parseMcqs(rawText, options = {}) {
   const maxQuestions = options.maxQuestions ?? 500;
   const minStemLength = options.minStemLength ?? 10;
+  // A paper with no answer key still holds gradeable questions — the caller
+  // can solve them (AI pass) and fill correctAnswer. Without this flag those
+  // questions are dropped, which is what left 242 papers out of the site.
+  const allowMissingAnswer = options.allowMissingAnswer === true;
   const lines = rawText
     .split(/\r?\n/)
     .map(cleanLine)
@@ -168,7 +172,18 @@ export function parseMcqs(rawText, options = {}) {
 
     const answerLabel = block.answerLabel || answerKey.get(block.number);
     if (!answerLabel) {
-      dropped.noAnswer++;
+      if (!allowMissingAnswer) {
+        dropped.noAnswer++;
+        continue;
+      }
+      questions.push({
+        number: block.number,
+        question: stem,
+        choices,
+        answerLabel: null,
+        correctAnswer: null,
+      });
+      if (questions.length >= maxQuestions) break;
       continue;
     }
     const answer = choices.find((c) => c.label === answerLabel);

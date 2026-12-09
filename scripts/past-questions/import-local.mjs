@@ -37,6 +37,7 @@ import {
   listEntries,
 } from "./extract.mjs";
 import { parseMcqs, stemKey } from "./parse.mjs";
+import { answerQuestions } from "./ai.mjs";
 
 const ROOT = process.cwd();
 const ARCHIVE_DIR = join(ROOT, "..", "files"); // the archive zips sit beside the app, in files/
@@ -54,6 +55,8 @@ const COURSE_FILTER = (flag("--courses") || "")
   .filter(Boolean);
 const MAX_QUESTIONS = Number(flag("--max") || 200);
 const MAX_PAPERS = Number(flag("--papers") || 40);
+// Solve papers that print no answer key with the app's AI providers.
+const AI = process.argv.includes("--ai");
 
 const read = (name) => JSON.parse(readFileSync(join(ROOT, name), "utf-8"));
 const write = (name, value) => writeFileSync(join(ROOT, name), JSON.stringify(value, null, 2));
@@ -124,10 +127,26 @@ function rowsFor(subject, level, semester) {
   return biggest;
 }
 
-/** The quiz a subject already has at this level and semester, by id. */
+/**
+ * The quizzes a subject already has at this level and semester. This reads the
+ * quiz's own course row, not its id: older imports wrote the year as 100/200/300
+ * and newer ones as 1/2/3, so matching on the id counted a subject as new and
+ * gave two quizzes the same title.
+ */
 function existingQuizzes(subject, level, semester) {
-  const slug = `${level}-${semester}-${words(subject).replace(/ /g, "-")}`;
-  return quizzes.filter((q) => String(q.id).includes(`-${slug}`));
+  const wanted = words(subject);
+  const yearOf = (row) => (Number(row.year) >= 100 ? Math.round(Number(row.year) / 100) : Number(row.year));
+  const rowIds = new Set(
+    courses
+      .filter(
+        (c) =>
+          words(c.name) === wanted &&
+          yearOf(c) === level &&
+          (c.semester == null || Number(c.semester) === semester)
+      )
+      .map((c) => c.id)
+  );
+  return quizzes.filter((q) => rowIds.has(q.course_id));
 }
 
 const VERSIONS = ["", "II", "III", "IV", "V", "VI"];
@@ -147,7 +166,52 @@ function shareCode() {
 
 const storedStems = new Set(questions.map((q) => stemKey(q.question_text || "")));
 
-function saveQuiz({ subject, level, semester, rows, parsed, sources }) {
+/**
+ * A parsed block that is really an exam question. A paper without an answer
+ * key parses into every numbered run in the file, including lecture headings
+ * and section titles; those must not become quiz items or AI prompts.
+ */
+function isQuestionBlock(q) {
+  if (q.correctAnswer) return true;
+  if (!Array.isArray(q.choices) || q.choices.length < 3) return false;
+  if (q.question.length < 15) return false;
+  return (
+    /\?/.test(q.question) ||
+    /\b(which|what|why|how|who|whose|when|where|select|choose|identify|calculate|compute|state|define|name|list|mention|give|true or false|fill in)\b/i.test(
+      q.question
+    )
+  );
+}
+
+/**
+ * Show the questions an AI pass could solve. With --ai and --apply, ask the
+ * providers for the correct option of each; drop what nothing can settle,
+ * because the app cannot grade an unanswered question.
+ */
+async function resolvePending(parsed, subject, label) {
+  const answered = parsed.filter((q) => q.correctAnswer);
+  const pending = parsed.filter((q) => !q.correctAnswer && isQuestionBlock(q));
+  if (!pending.length) return { questions: answered, pending: 0, solved: 0 };
+
+  if (!AI || !APPLY) return { questions: [...answered, ...pending], pending: pending.length, solved: 0 };
+
+  const answers = await answerQuestions(
+    pending.map((q) => ({ question: q.question, options: q.choices.map((c) => c.text) })),
+    { subject, label }
+  );
+  const solved = [];
+  pending.forEach((q, i) => {
+    const answer = answers.get(i);
+    if (!answer) return;
+    q.correctAnswer = q.choices[answer.index].text;
+    q.answerLabel = q.choices[answer.index].label;
+    q.explanation = answer.why || null;
+    solved.push(q);
+  });
+  return { questions: [...answered, ...solved], pending: pending.length, solved: solved.length };
+}
+
+function saveQuiz({ subject, level, semester, rows, parsed, sources, aiCount = 0 }) {
   // One subject already has one quiz per class row, so its copies share a
   // title: the number of distinct titles is how many versions exist, not the
   // number of rows carrying them.
@@ -169,7 +233,10 @@ function saveQuiz({ subject, level, semester, rows, parsed, sources }) {
     description:
       `${parsed.length} question${parsed.length === 1 ? "" : "s"} read from ` +
       `${sources.length} paper${sources.length === 1 ? "" : "s"} (${sources.join(", ")}) ` +
-      `— ${level} level, semester ${semester}.`,
+      `— ${level} level, semester ${semester}.` +
+      (aiCount
+        ? ` ${aiCount} answer${aiCount === 1 ? "" : "s"} solved with AI where the paper printed none.`
+        : ""),
     share_code: shareCode(),
     time_limit_minutes: null,
     max_attempts: 3,
@@ -266,7 +333,10 @@ for (const name of zips.sort()) {
       const file = join(dir, entry);
       const { text } = await extractText(file).catch(() => ({ text: "" }));
       if (!text) continue;
-      const fileQuestions = parseMcqs(text, { maxQuestions: 400 }).questions;
+      const fileQuestions = parseMcqs(text, {
+        maxQuestions: 400,
+        allowMissingAnswer: AI,
+      }).questions;
       if (!fileQuestions.length) continue;
       let kept = 0;
       for (const q of fileQuestions) {
@@ -280,14 +350,31 @@ for (const name of zips.sort()) {
     }
     rmSync(dir, { recursive: true, force: true });
 
-    if (parsed.length < 3) {
-      plan.push({ level, semester, course, subject, status: "no-usable-paper", questions: parsed.length });
+    const resolved = await resolvePending(parsed, subject, course);
+    if (resolved.questions.length < 3) {
+      plan.push({
+        level,
+        semester,
+        course,
+        subject,
+        status: "no-usable-paper",
+        questions: resolved.questions.length,
+        unanswered: resolved.pending,
+      });
       continue;
     }
 
-    const kept = parsed.slice(0, MAX_QUESTIONS);
+    const kept = resolved.questions.slice(0, MAX_QUESTIONS);
     if (APPLY) {
-      const result = saveQuiz({ subject, level, semester, rows, parsed: kept, sources });
+      const result = saveQuiz({
+        subject,
+        level,
+        semester,
+        rows,
+        parsed: kept,
+        sources,
+        aiCount: resolved.solved,
+      });
       write(".ollin-quizzes.json", quizzes);
       write(".ollin-questions.json", questions);
       write(".ollin-saved-quizzes.json", links);
@@ -447,7 +534,10 @@ if (!process.argv.includes("--no-loose")) {
       continue;
     }
 
-    const fileQuestions = parseMcqs(text, { maxQuestions: 400 }).questions;
+    const fileQuestions = parseMcqs(text, {
+      maxQuestions: 400,
+      allowMissingAnswer: AI,
+    }).questions;
     if (!fileQuestions.length) {
       plan.push({ file: name, subject, status: "no-questions" });
       continue;
@@ -470,16 +560,18 @@ if (!process.argv.includes("--no-loose")) {
   }
 
   for (const group of bySubject.values()) {
-    if (group.parsed.length < 3) {
+    const resolved = await resolvePending(group.parsed, group.subject, group.subject);
+    if (resolved.questions.length < 3) {
       plan.push({
         file: group.sources[0] || group.subject,
         subject: group.subject,
         status: "no-usable-paper",
-        questions: group.parsed.length,
+        questions: resolved.questions.length,
+        unanswered: resolved.pending,
       });
       continue;
     }
-    const kept = group.parsed.slice(0, MAX_QUESTIONS);
+    const kept = resolved.questions.slice(0, MAX_QUESTIONS);
     if (APPLY) {
       const result = saveQuiz({
         subject: group.subject,
@@ -488,6 +580,7 @@ if (!process.argv.includes("--no-loose")) {
         rows: group.rows,
         parsed: kept,
         sources: group.sources,
+        aiCount: resolved.solved,
       });
       write(".ollin-quizzes.json", quizzes);
       write(".ollin-questions.json", questions);
