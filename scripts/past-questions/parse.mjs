@@ -8,7 +8,11 @@
  * answer cannot be graded.
  */
 
-const QUESTION_RE = /^(?:Q(?:uestion)?\s*)?\.?\s*(\d{1,3})\s*[.):]\s*(?=\S)/i;
+// "1.", "Q2)", and also "Question 3" / "QUE 4" with no punctuation, which is the
+// heading style of the exam-bank PDFs (and of most written papers).
+const QUESTION_RE = /^(?:(?:Q(?:uestion)?|QUE)\s*\.?\s*(\d{1,3})|(\d{1,3})\s*[.):])\s*(?=\S)/i;
+// Page chrome of an exam-bank dump carries no question text.
+const UI_NOISE_RE = /^(?:EXPOSE\s+CORRECT\s+ANSWER|SHOW\s+(?:CORRECT\s+)?ANSWER|NEXT\s+QUESTION|PREV(?:IOUS)?\s+QUESTION|EXPAND\s+ALL)\s*$/i;
 const OPTION_RE = /^\(?([a-hA-H])\)?\s*[.):]\s*(?=\S)/;
 const ANSWER_RE =
   /^(?:Ans(?:wer)?|Correct\s*answer)\b\s*[:.\-=]?\s*\(?([a-hA-H])\)?\.?(?=\s|$)/i;
@@ -56,7 +60,7 @@ function questionStart(line) {
   const rest = line.slice(m[0].length);
   // "1. a) ..." would start an option list, not a question.
   if (OPTION_RE.test(rest)) return null;
-  return { number: Number(m[1]), rest };
+  return { number: Number(m[1] || m[2]), rest };
 }
 
 /**
@@ -85,6 +89,7 @@ export function parseMcqs(rawText, options = {}) {
   };
 
   for (const line of lines) {
+    if (UI_NOISE_RE.test(line)) continue;
     if (SECTION_BREAK_RE.test(line)) {
       close();
       continue;
@@ -203,6 +208,87 @@ export function parseMcqs(rawText, options = {}) {
   }
 
   return { questions, stats: { blocks: blocks.length, ...dropped } };
+}
+
+/** A written-paper question starts with a command word (or asks directly). */
+const COMMAND_RE =
+  /^(?:briefly\s+|with\s+the\s+aid\s+of\s+[^,]{0,40},?\s*)?(define|state|explain|describe|discuss|calculate|compute|derive|list|name|write|give|show|prove|outline|mention|compare|distinguish|what|why|how|which|who|when|where|determine|sketch|draw|evaluate|analyse|analyze|assess|identify|find|solve|design|estimate|define|tabulate|enumerate|illustrate|justify|use|consider|assume|take)\b/i;
+
+const isCommand = (text) => COMMAND_RE.test(String(text || "").trim());
+
+function stemStart(line) {
+  const top = line.match(
+    /^(?:(?:Q(?:uestion)?|QUE)\s*\.?\s*(\d{1,3})|(\d{1,3})\s*[.):])\s*(.+)$/i
+  );
+  if (top && isCommand(top[3])) return top[3];
+  // "(a)" / "(ii)" always start a new part, even when the part opens with
+  // "Use…" or "Consider…" and not a command word.
+  const letter = line.match(/^\(\s*([a-z])\s*\)\s*(.+)$/i);
+  if (letter) return letter[2];
+  const roman = line.match(/^\(\s*(i|ii|iii|iv|v|vi|vii|viii)\s*\)\s*(.+)$/i);
+  if (roman) return roman[2];
+  return null;
+}
+
+/**
+ * Parse a written paper (essay, theory, short answer) into question stems.
+ *
+ * These papers print no options, so parseMcqs drops every block. The stem is
+ * still gradeable once an answer exists — the site marks theory against the
+ * model answer stored with the question. Only blocks that start with a command
+ * word (or ask a direct question) are kept, so page chrome, marks brackets and
+ * reference lists do not become questions.
+ */
+export function parseStems(rawText, options = {}) {
+  const maxQuestions = options.maxQuestions ?? 200;
+  const minLength = options.minLength ?? 25;
+  const lines = rawText
+    .split(/\r?\n/)
+    .map(cleanLine)
+    .filter((line) => line && !PAGE_NOISE_RE.test(line) && !UI_NOISE_RE.test(line));
+
+  const blocks = [];
+  let current = null;
+  const close = () => {
+    if (current) blocks.push(current);
+    current = null;
+  };
+
+  for (const line of lines) {
+    const head = stemStart(line);
+    if (head) {
+      close();
+      current = [head];
+      continue;
+    }
+    if (!current) continue;
+    // "[3 marks]" and "Total: 20 marks" are not part of the question.
+    if (/^\[?\s*(?:total\s*:?\s*)?\d+\s*marks?\s*\]?$/i.test(line)) continue;
+    if (/^(?:answer|attempt)\s+(?:all|any|three|four|two|one)\b/i.test(line)) continue;
+    current.push(line);
+    if (current.join(" ").length > 700) close();
+  }
+  close();
+
+  const questions = [];
+  const seen = new Set();
+  for (const block of blocks) {
+    let text = cleanText(block.join(" "))
+      .replace(/\[?\s*\d+\s*marks?\s*\]?/gi, "")
+      .replace(/\bPage\s+\d+\s+of\s+\d+\b/gi, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (text.length < minLength) continue;
+    if (!isCommand(text) && !text.includes("?")) continue;
+    if (!/[a-z]/i.test(text)) continue;
+    const key = stemKey(text);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    questions.push({ question: text, choices: [], correctAnswer: null });
+    if (questions.length >= maxQuestions) break;
+  }
+
+  return { questions, stats: { blocks: blocks.length, kept: questions.length } };
 }
 
 /** Stable key for cross-paper deduplication. */

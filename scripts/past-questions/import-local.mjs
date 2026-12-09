@@ -36,8 +36,8 @@ import {
   isCandidate,
   listEntries,
 } from "./extract.mjs";
-import { parseMcqs, stemKey } from "./parse.mjs";
-import { answerQuestions } from "./ai.mjs";
+import { parseMcqs, parseStems, stemKey } from "./parse.mjs";
+import { answerOpenQuestions, answerQuestions } from "./ai.mjs";
 
 const ROOT = process.cwd();
 const ARCHIVE_DIR = join(ROOT, "..", "files"); // the archive zips sit beside the app, in files/
@@ -188,27 +188,54 @@ function isQuestionBlock(q) {
  * providers for the correct option of each; drop what nothing can settle,
  * because the app cannot grade an unanswered question.
  */
-async function resolvePending(parsed, subject, label) {
+async function resolvePending(parsed, subject, label, fileName) {
   const answered = parsed.filter((q) => q.correctAnswer);
-  const pending = parsed.filter((q) => !q.correctAnswer && isQuestionBlock(q));
-  if (!pending.length) return { questions: answered, pending: 0, solved: 0 };
-
-  if (!AI || !APPLY) return { questions: [...answered, ...pending], pending: pending.length, solved: 0 };
-
-  const answers = await answerQuestions(
-    pending.map((q) => ({ question: q.question, options: q.choices.map((c) => c.text) })),
-    { subject, label }
+  // A written paper has stems only: the site grades those against a model
+  // answer, so they are solved by the second pass, not dropped.
+  const open = parsed.filter((q) => !q.correctAnswer && !(q.choices && q.choices.length));
+  const pending = parsed.filter(
+    (q) => !q.correctAnswer && q.choices && q.choices.length && isQuestionBlock(q)
   );
+  const needSolve = pending.length + open.length;
+  if (!needSolve) return { questions: answered, pending: 0, solved: 0 };
+
+  if (!AI || !APPLY) {
+    return { questions: [...answered, ...pending, ...open], pending: needSolve, solved: 0 };
+  }
+
   const solved = [];
-  pending.forEach((q, i) => {
-    const answer = answers.get(i);
-    if (!answer) return;
-    q.correctAnswer = q.choices[answer.index].text;
-    q.answerLabel = q.choices[answer.index].label;
-    q.explanation = answer.why || null;
-    solved.push(q);
-  });
-  return { questions: [...answered, ...solved], pending: pending.length, solved: solved.length };
+  if (pending.length) {
+    const answers = await answerQuestions(
+      pending.map((q) => ({ question: q.question, options: q.choices.map((c) => c.text) })),
+      { subject, label, fileName }
+    );
+    pending.forEach((q, i) => {
+      const answer = answers.get(i);
+      if (!answer) return;
+      q.correctAnswer = q.choices[answer.index].text;
+      q.answerLabel = q.choices[answer.index].label;
+      q.explanation = answer.why || null;
+      solved.push(q);
+    });
+  }
+
+  if (open.length) {
+    const answers = await answerOpenQuestions(
+      open.map((q) => ({ question: q.question })),
+      { subject, label, fileName }
+    );
+    open.forEach((q, i) => {
+      const answer = answers.get(i);
+      if (!answer) return;
+      q.correctAnswer = answer.answer;
+      q.type = answer.type;
+      q.explanation = answer.rubric || null;
+      q.answerLabel = null;
+      solved.push(q);
+    });
+  }
+
+  return { questions: [...answered, ...solved], pending: needSolve, solved: solved.length };
 }
 
 function saveQuiz({ subject, level, semester, rows, parsed, sources, aiCount = 0 }) {
@@ -254,6 +281,28 @@ function saveQuiz({ subject, level, semester, rows, parsed, sources, aiCount = 0
   });
 
   parsed.forEach((q, i) => {
+    // A written-paper question carries its model answer, not an option index.
+    if (!q.choices || !q.choices.length) {
+      questions.push({
+        id: `${id}-q${i}`,
+        quiz_id: id,
+        question_text: q.question,
+        question_type: q.type === "theory" ? "theory" : "short_answer",
+        options: null,
+        correct_answer: q.correctAnswer,
+        answer_key: q.correctAnswer,
+        explanation: q.explanation || null,
+        topic: null,
+        difficulty: "medium",
+        marks: q.type === "theory" ? 10 : 2,
+        order_index: i,
+        created_at: at,
+        figure: null,
+        preamble: null,
+      });
+      return;
+    }
+
     const optionTexts = q.choices.map((c) => c.text);
     questions.push({
       id: `${id}-q${i}`,
@@ -333,10 +382,12 @@ for (const name of zips.sort()) {
       const file = join(dir, entry);
       const { text } = await extractText(file).catch(() => ({ text: "" }));
       if (!text) continue;
-      const fileQuestions = parseMcqs(text, {
+      let fileQuestions = parseMcqs(text, {
         maxQuestions: 400,
         allowMissingAnswer: AI,
       }).questions;
+      // A written paper prints no options, so the MCQ parser finds nothing.
+      if (!fileQuestions.length && AI) fileQuestions = parseStems(text).questions;
       if (!fileQuestions.length) continue;
       let kept = 0;
       for (const q of fileQuestions) {
@@ -534,10 +585,12 @@ if (!process.argv.includes("--no-loose")) {
       continue;
     }
 
-    const fileQuestions = parseMcqs(text, {
+    let fileQuestions = parseMcqs(text, {
       maxQuestions: 400,
       allowMissingAnswer: AI,
     }).questions;
+    // A written paper prints no options, so the MCQ parser finds nothing.
+    if (!fileQuestions.length && AI) fileQuestions = parseStems(text).questions;
     if (!fileQuestions.length) {
       plan.push({ file: name, subject, status: "no-questions" });
       continue;
@@ -560,7 +613,12 @@ if (!process.argv.includes("--no-loose")) {
   }
 
   for (const group of bySubject.values()) {
-    const resolved = await resolvePending(group.parsed, group.subject, group.subject);
+    const resolved = await resolvePending(
+      group.parsed,
+      group.subject,
+      group.subject,
+      group.sources[0]
+    );
     if (resolved.questions.length < 3) {
       plan.push({
         file: group.sources[0] || group.subject,
