@@ -39,7 +39,7 @@ import {
 import { parseMcqs, stemKey } from "./parse.mjs";
 
 const ROOT = process.cwd();
-const ARCHIVE_DIR = join(ROOT, "..");
+const ARCHIVE_DIR = join(ROOT, "..", "files"); // the archive zips sit beside the app, in files/
 const WORK_DIR = join(ROOT, ".cache", "import-local");
 const APPLY = process.argv.includes("--apply");
 const args = process.argv.slice(2);
@@ -221,7 +221,7 @@ function saveQuiz({ subject, level, semester, rows, parsed, sources }) {
 rmSync(WORK_DIR, { recursive: true, force: true });
 mkdirSync(WORK_DIR, { recursive: true });
 
-const zips = readdirSync(ARCHIVE_DIR).filter((n) => /^Level\s*\d+.*\.zip$/i.test(n));
+const zips = readdirSync(ARCHIVE_DIR).filter((n) => /^(Level|Lev)\s*\d+.*\.zip$/i.test(n));
 const plan = [];
 let saved = 0;
 

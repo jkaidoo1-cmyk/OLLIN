@@ -11,7 +11,7 @@
 const QUESTION_RE = /^(?:Q(?:uestion)?\s*)?\.?\s*(\d{1,3})\s*[.):]\s*(?=\S)/i;
 const OPTION_RE = /^\(?([a-hA-H])\)?\s*[.):]\s*(?=\S)/;
 const ANSWER_RE =
-  /^(?:Ans(?:wer)?|Correct\s*answer)\b\s*[:.\-=]?\s*\(?([a-hA-H])\)?(?=\s|$)/i;
+  /^(?:Ans(?:wer)?|Correct\s*answer)\b\s*[:.\-=]?\s*\(?([a-hA-H])\)?\.?(?=\s|$)/i;
 const INLINE_OPTION_SPLIT = /\s{2,}(?=\(?[a-hA-H][.):]\s)/;
 const PAGE_NOISE_RE =
   /^(?:page\s*)?\d{1,3}(?:\s*(?:\/|of)\s*\d{1,3})?$|^\d{1,3}\s*\/\s*\d{1,3}$/i;

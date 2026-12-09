@@ -18,7 +18,7 @@ const SUPPORTED_EXT = new Set([".pdf", ".docx", ".doc", ".txt"]);
 
 /** Folders that hold papers, as opposed to textbooks, slides or manuals. */
 const PAPER_FOLDER_RE =
-  /(past\s*question|past\s*exam|pasco|exam|quiz|classwork|assignment|test)/i;
+  /(question|past\s*exam|pasco|exam|quiz|classwork|assignment|test)/i;
 
 /** ...and names that are study material, whatever folder they sit in. */
 const MATERIAL_RE =
@@ -32,24 +32,54 @@ export function listEntries(zipPath) {
   return out.split(/\r?\n/).filter(Boolean);
 }
 
-/** Split "Level 400/Semester 2/Course/folder/file.pdf" into its parts. */
-export function describeEntry(entry) {
+/**
+ * Split an archive path into its parts.
+ *
+ * Two layouts exist in the archive:
+ *   Level 400/Semester 2/Course/folder/file.pdf   (four parts)
+ *   Lev300 2sem/Course/file.pdf                   (three parts; the level
+ *                                                 and semester share part 1)
+ */
+function parsePath(entry) {
   const parts = entry.split("/");
-  if (parts.length < 4) return null;
-  const [level, semester, course] = parts;
-  if (!/^Level\s*\d+$/i.test(level) || !/^Semester\s*[12]$/i.test(semester)) {
-    return null;
+  // "Lev300 2sem" and "Lev300 1Sem": the semester digit comes first.
+  const combined = /^Lev\s*(\d+)\s*(\d)\s*[Ss]em$/i.exec(parts[0]);
+  if (combined) {
+    return {
+      level: Number(combined[1]),
+      semester: Number(combined[2]),
+      course: parts[1],
+      file: parts[parts.length - 1],
+      folder: parts.slice(0, -1).join("/"),
+      depth: parts.length,
+    };
   }
+  if (parts.length >= 4 && /^(Level|Lev)\s*\d+$/i.test(parts[0])) {
+    const [level, semester, course] = parts;
+    return {
+      level: Number(level.replace(/\D/g, "")),
+      semester: Number(semester.replace(/\D/g, "")),
+      course: course.trim(),
+      file: parts[parts.length - 1],
+      folder: parts.slice(0, -1).join("/"),
+      depth: parts.length,
+    };
+  }
+  return null;
+}
+
+/** Split a past-paper path into level, semester, course, file and folder. */
+export function describeEntry(entry) {
+  const p = parsePath(entry);
+  if (!p || p.depth < 3) return null;
   return {
     entry,
-    level: Number(level.replace(/\D/g, "")),
-    semester: Number(semester.replace(/\D/g, "")),
-    course: course.trim(),
-    file: parts[parts.length - 1],
-    folder: parts.slice(0, -1).join("/"),
-    key: `${Number(level.replace(/\D/g, ""))}/${Number(
-      semester.replace(/\D/g, ""),
-    )}/${course.trim()}`,
+    level: p.level,
+    semester: p.semester,
+    course: p.course.trim(),
+    file: p.file,
+    folder: p.folder,
+    key: `${p.level}/${p.semester}/${p.course.trim()}`,
   };
 }
 
