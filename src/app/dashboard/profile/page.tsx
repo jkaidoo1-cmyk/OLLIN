@@ -8,6 +8,8 @@ import { useRouter } from "next/navigation";
 import { isLocalMode, disableLocalMode, clearLocalUser, getLocalUser } from "@/lib/local";
 import { createClient } from "@/lib/supabase/client";
 import { usePendingAction } from "@/lib/use-pending-action";
+import { invalidateResource, warmResource } from "@/lib/prefetch";
+import { loadMyQuizzes } from "@/lib/quizzes-sync";
 
 /**
  * Student profile — settings-list layout.
@@ -57,6 +59,37 @@ export default function ProfilePage() {
   const { pending: savingSemester, begin: beginSemester, end: endSemester } =
     usePendingAction();
   const [savedSemesterFlash, setSavedSemesterFlash] = useState<number | null>(null);
+
+  /**
+   * After a year, semester or course change the class's quiz list is rebuilt.
+   * A toast says the site is updating while that runs, then a second toast says
+   * the list is ready. Both lists are only asked what changed.
+   */
+  const refreshAfterClassChange = async () => {
+    toast.info("Updating your quizzes…");
+    invalidateResource("courses");
+    invalidateResource("saved-quizzes");
+    invalidateResource("my-quizzes");
+    try {
+      await Promise.all([
+        warmResource("courses", async () => {
+          const res = await fetch("/api/courses?mine=1");
+          const data = await res.json().catch(() => ({ courses: [] }));
+          return data.courses || [];
+        }),
+        warmResource("saved-quizzes", async () => {
+          const res = await fetch("/api/saved-quizzes");
+          const data = await res.json().catch(() => ({ saved: [] }));
+          return data.saved || [];
+        }),
+      ]);
+      await loadMyQuizzes();
+      toast.success("Your quizzes are ready");
+    } catch {
+      // Offline: the copies on the device stay, and the next visit asks again.
+      toast.info("Your quizzes will update when the connection is back");
+    }
+  };
 
   // Programme picker: students choose their own course, so it is loaded when
   // the row is opened rather than on every profile visit.
@@ -158,6 +191,11 @@ export default function ProfilePage() {
   const saveYear = async (y: number) => {
     if (!me || y === me.current_year) { setOpen(null); return; }
     if (!beginYear()) return;
+    // Optimistic: the row shows the new year at once, and goes back if the
+    // server refuses it.
+    const previous = me.current_year ?? null;
+    setMe((m) => (m ? { ...m, current_year: y } : m));
+    setOpen(null);
     try {
       const res = await fetch("/api/auth/profile", {
         method: "PATCH",
@@ -166,16 +204,16 @@ export default function ProfilePage() {
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
-        setMe((m) => (m ? { ...m, current_year: y } : m));
         syncLocalMirror({ current_year: y });
         setSavedYearFlash(y);
         setTimeout(() => setSavedYearFlash(null), 1800);
-        setOpen(null);
-        toast.success(`Year ${y} — your courses will update`);
+        refreshAfterClassChange();
       } else {
+        setMe((m) => (m ? { ...m, current_year: previous } : m));
         toast.error(data.error || "Could not update year");
       }
     } catch {
+      setMe((m) => (m ? { ...m, current_year: previous } : m));
       toast.error("Could not update year. Check your connection.");
     } finally {
       endYear();
@@ -185,6 +223,9 @@ export default function ProfilePage() {
   const saveSemester = async (semester: number) => {
     if (!me || semester === me.current_semester) { setOpen(null); return; }
     if (!beginSemester()) return;
+    const previous = me.current_semester ?? null;
+    setMe((m) => (m ? { ...m, current_semester: semester } : m));
+    setOpen(null);
     try {
       const res = await fetch("/api/auth/profile", {
         method: "PATCH",
@@ -193,16 +234,16 @@ export default function ProfilePage() {
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
-        setMe((m) => (m ? { ...m, current_semester: semester } : m));
         syncLocalMirror({ current_semester: semester });
         setSavedSemesterFlash(semester);
         setTimeout(() => setSavedSemesterFlash(null), 1800);
-        setOpen(null);
-        toast.success(`Semester ${semester} saved`);
+        refreshAfterClassChange();
       } else {
+        setMe((m) => (m ? { ...m, current_semester: previous } : m));
         toast.error(data.error || "Could not update semester");
       }
     } catch {
+      setMe((m) => (m ? { ...m, current_semester: previous } : m));
       toast.error("Could not update semester. Check your connection.");
     } finally {
       endSemester();
@@ -227,6 +268,15 @@ export default function ProfilePage() {
   const saveProgram = async (id: string) => {
     if (!me || id === (me.program_id ?? "")) { setOpen(null); return; }
     if (!beginProgram()) return;
+    const previousId = me.program_id ?? null;
+    const previousName = programName;
+    const nextId = id || null;
+    const match = programs.find((p) => p.id === nextId);
+    // Optimistic: the picker and the banner move at once, and go back if the
+    // server refuses it.
+    setMe((m) => (m ? { ...m, program_id: nextId } : m));
+    setProgramName(match ? match.name || match.code || null : null);
+    setOpen(null);
     try {
       const res = await fetch("/api/auth/profile", {
         method: "PATCH",
@@ -235,17 +285,16 @@ export default function ProfilePage() {
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
-        const nextId = id || null;
-        setMe((m) => (m ? { ...m, program_id: nextId } : m));
         syncLocalMirror({ program_id: nextId });
-        const match = programs.find((p) => p.id === nextId);
-        setProgramName(match ? match.name || match.code || null : null);
-        setOpen(null);
-        toast.success("Programme saved — your courses will update");
+        refreshAfterClassChange();
       } else {
+        setMe((m) => (m ? { ...m, program_id: previousId } : m));
+        setProgramName(previousName);
         toast.error(data.error || "Could not update programme");
       }
     } catch {
+      setMe((m) => (m ? { ...m, program_id: previousId } : m));
+      setProgramName(previousName);
       toast.error("Could not update programme. Check your connection.");
     } finally {
       endProgram();

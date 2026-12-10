@@ -203,7 +203,8 @@ const STORE_PREFIX = "ollin:resource:";
 
 // ── 9. An oversized payload is not persisted ───────────────────────────────
 {
-  await warmResource("t-big", async () => ({ blob: "x".repeat(200_000) }));
+  // Above MAX_PERSISTED_BYTES (800 kB): a whole quiz list fits; a runaway payload does not.
+  await warmResource("t-big", async () => ({ blob: "x".repeat(900_000) }));
   eq("size: oversized payload skipped", fakeStorage.raw(STORE_PREFIX + "t-big"), null);
   ok("size: oversized payload still served from memory", !!getResource("t-big"));
 }

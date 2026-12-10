@@ -32,8 +32,14 @@ interface Entry<T = unknown> {
 }
 
 const STORE_PREFIX = "ollin:resource:";
-/** Persisted entry ceiling — a runaway payload should not be stored. */
-const MAX_PERSISTED_BYTES = 120_000;
+/**
+ * Persisted entry ceiling — a runaway payload should not be stored.
+ *
+ * A copy stays on the device until a change drops it, so the installed app
+ * opens with its lists and answers offline. The ceiling has to fit a whole
+ * class's quiz list; 120 kB silently dropped it and the app opened empty.
+ */
+const MAX_PERSISTED_BYTES = 800_000;
 
 /** How long a cached copy is trusted without asking the server again. */
 const DEFAULT_TTL_MS = 60_000;
@@ -42,11 +48,15 @@ const TTL_MS: Record<string, number> = {
   "my-quizzes": 60_000,
   quizzes: 60_000,
   "saved-quizzes": 60_000,
+  // Kept on the device for the installed app. Stale copies still paint at once
+  // and are refreshed in the background, so a short window costs no wait.
   "my-attempts": 30_000,
   // Course catalogues are effectively static per deployment.
   courses: 10 * 60_000,
   // Identity is cheap and must not survive long enough to outlive a logout.
   me: 20_000,
+  // The bell is warmed with the rest of the frame, so it opens with a list.
+  notifications: 60_000,
 };
 
 /** Keys that identify a person, kept in memory only — never written to disk. */

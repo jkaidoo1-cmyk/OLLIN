@@ -9,7 +9,7 @@ import { isLocalMode, getLocalUser, getUnreadCount } from "@/lib/local";
 import { isAdmin } from "@/lib/admin";
 import { useEffect, useState } from "react";
 import { Bell } from "lucide-react";
-import { warmAll, warmResource } from "@/lib/prefetch";
+import { warmResource } from "@/lib/prefetch";
 import { loadMyQuizzes, loadQuizzes } from "@/lib/quizzes-sync";
 import { warmOfflinePages, markOfflineOwner } from "@/lib/offline";
 import { recallSession, rememberSession } from "@/lib/offline-session";
@@ -107,35 +107,61 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   // Warm page data while the student is still on the current page, so
   // navigating to any dashboard page renders content on first paint.
+  //
+  // The lists load in a set order: the frame is already on screen, then the
+  // dashboard, then the test quizzes, then the notifications. Running them in
+  // a chain keeps the later ones from delaying the screens the student is
+  // likely to open first. Each list is cached, so a warm copy is shown at
+  // once and the network is only asked what changed.
   useEffect(() => {
-    warmAll([
-      // Quiz lists warm through the delta loaders, so the refreshed copy is a
-      // small difference rather than the whole catalogue.
-      ["quizzes", loadQuizzes],
-      ["courses", async () => {
+    let cancelled = false;
+    const warmInOrder = async () => {
+      // 1. The dashboard: quizzes and attempts.
+      await Promise.all([
+        warmResource("quizzes", loadQuizzes),
+        warmResource("my-quizzes", loadMyQuizzes),
+        warmResource("my-attempts", async () => {
+          try {
+            const res = await fetch("/api/attempts?mine=true");
+            if (!res.ok) return [];
+            const data = await res.json();
+            return data.attempts || [];
+          } catch { return []; }
+        }),
+      ]).catch(() => {});
+      if (cancelled) return;
+
+      // 2. Test quizzes: the class's courses and the links they are grouped by.
+      await Promise.all([
+        warmResource("courses", async () => {
+          try {
+            const res = await fetch("/api/courses?mine=1");
+            const data = await res.json();
+            return data.courses || [];
+          } catch { return []; }
+        }),
+        warmResource("saved-quizzes", async () => {
+          try {
+            const res = await fetch("/api/saved-quizzes");
+            const data = await res.json();
+            return data.saved || [];
+          } catch { return []; }
+        }),
+      ]).catch(() => {});
+      if (cancelled) return;
+
+      // 3. Notifications, so the bell is filled before that page is opened.
+      await warmResource("notifications", async () => {
         try {
-          const res = await fetch("/api/courses", { headers: { "x-local-mode": "true" } });
-          const data = await res.json();
-          return data.courses || [];
-        } catch { return []; }
-      }],
-      ["my-quizzes", loadMyQuizzes],
-      ["my-attempts", async () => {
-        try {
-          const res = await fetch("/api/attempts?mine=true");
+          const res = await fetch("/api/notifications");
           if (!res.ok) return [];
           const data = await res.json();
-          return data.attempts || [];
+          return data.notifications || [];
         } catch { return []; }
-      }],
-      ["saved-quizzes", async () => {
-        try {
-          const res = await fetch("/api/saved-quizzes");
-          const data = await res.json();
-          return data.saved || [];
-        } catch { return []; }
-      }],
-    ]);
+      }).catch(() => {});
+    };
+    warmInOrder();
+    return () => { cancelled = true; };
   }, []);
 
   // Offline copies of the quiz views. The worker fetches them with this
