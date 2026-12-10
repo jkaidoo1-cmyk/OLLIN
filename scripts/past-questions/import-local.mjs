@@ -27,7 +27,7 @@
  */
 
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { extname, join } from "node:path";
+import { extname, join, resolve } from "node:path";
 import { randomBytes } from "node:crypto";
 import {
   describeEntry,
@@ -57,6 +57,12 @@ const MAX_QUESTIONS = Number(flag("--max") || 200);
 const MAX_PAPERS = Number(flag("--papers") || 40);
 // Solve papers that print no answer key with the app's AI providers.
 const AI = process.argv.includes("--ai");
+// Read scanned papers (page pictures, no text layer) with the AI vision pass.
+const OCR = process.env.OLLIN_OCR === "1";
+// Read the loose papers from this folder instead of the archive root.
+const LOOSE_DIR = flag("--folder") ? resolve(ROOT, flag("--folder")) : ARCHIVE_DIR;
+// Skip the archive zips (a loose-folder run does not need them again).
+const NO_ZIPS = process.argv.includes("--no-zips");
 
 const read = (name) => JSON.parse(readFileSync(join(ROOT, name), "utf-8"));
 const write = (name, value) => writeFileSync(join(ROOT, name), JSON.stringify(value, null, 2));
@@ -167,6 +173,31 @@ function shareCode() {
 const storedStems = new Set(questions.map((q) => stemKey(q.question_text || "")));
 
 /**
+ * Questions of one paper. A normal PDF/DOCX is parsed from its text layer. A
+ * scanned paper has none, so its page pictures are sent to the AI key that the
+ * site itself uses for an uploaded image: one call per page returns the
+ * questions together with their answers.
+ */
+async function questionsFromFile(file, subject, knownText) {
+  const text = knownText ?? (await extractText(file).catch(() => ({ text: "" }))).text;
+  const bare = String(text || "").replace(/\s/g, "");
+  if (OCR && AI && /\.pdf$/i.test(file) && bare.length < 60) {
+    try {
+      const { extractExamPages } = await import("./ocr.mjs");
+      const read = await extractExamPages(readFileSync(file), { filePath: file, subject });
+      if (read.questions.length) return read.questions;
+    } catch (err) {
+      console.log(`  ! scan ${file.split(/[\\/]/).pop()}: ${err.message.slice(0, 90)}`);
+    }
+  }
+  if (!text) return [];
+  const found = parseMcqs(text, { maxQuestions: 400, allowMissingAnswer: AI }).questions;
+  // A written paper prints no options, so the MCQ parser finds nothing.
+  if (!found.length && AI) return parseStems(text).questions;
+  return found;
+}
+
+/**
  * A parsed block that is really an exam question. A paper without an answer
  * key parses into every numbered run in the file, including lecture headings
  * and section titles; those must not become quiz items or AI prompts.
@@ -253,17 +284,45 @@ function saveQuiz({ subject, level, semester, rows, parsed, sources, aiCount = 0
       : `${subject} — Past Questions ${versionLabel(version)}`;
   const at = now();
 
+  const describe = (count) =>
+    `${count} question${count === 1 ? "" : "s"} read from ` +
+    `${sources.length} paper${sources.length === 1 ? "" : "s"} (${sources.join(", ")}) ` +
+    `— ${level} level, semester ${semester}.` +
+    (aiCount
+      ? ` ${aiCount} answer${aiCount === 1 ? "" : "s"} solved with AI where the paper printed none.`
+      : "");
+
+  const linkRows = () => {
+    for (const row of rows) {
+      if (links.some((l) => l.quiz_id === id && l.course_id === row.id)) continue;
+      links.push({ quiz_id: id, course_id: row.id, saved_at: at });
+    }
+  };
+
+  // A second run over the same papers must grow the quiz it already made, not
+  // make a newer version of it: the id is derived from the subject and term, so
+  // an existing quiz with that id is the same quiz.
+  const already = quizzes.find((q) => q.id === id);
+  if (already) {
+    const mine = questions.filter((q) => q.quiz_id === id);
+    const have = new Set(mine.map((q) => stemKey(q.question_text || "")));
+    const fresh = parsed.filter((q) => !have.has(stemKey(q.question)));
+    if (!fresh.length) {
+      linkRows();
+      return { id, title: already.title, rows: rows.length, added: 0 };
+    }
+    writeQuestions(id, fresh, at, mine.length);
+    already.description = describe(mine.length + fresh.length);
+    already.updated_at = at;
+    linkRows();
+    return { id, title: already.title, rows: rows.length, added: fresh.length };
+  }
+
   quizzes.push({
     id,
     host_id: "admin-001",
     title,
-    description:
-      `${parsed.length} question${parsed.length === 1 ? "" : "s"} read from ` +
-      `${sources.length} paper${sources.length === 1 ? "" : "s"} (${sources.join(", ")}) ` +
-      `— ${level} level, semester ${semester}.` +
-      (aiCount
-        ? ` ${aiCount} answer${aiCount === 1 ? "" : "s"} solved with AI where the paper printed none.`
-        : ""),
+    description: describe(parsed.length),
     share_code: shareCode(),
     time_limit_minutes: null,
     max_attempts: 3,
@@ -280,7 +339,16 @@ function saveQuiz({ subject, level, semester, rows, parsed, sources, aiCount = 0
     updated_at: at,
   });
 
-  parsed.forEach((q, i) => {
+  writeQuestions(id, parsed, at, 0);
+  linkRows();
+
+  return { id, title, rows: rows.length, added: parsed.length };
+}
+
+/** Store the questions of one quiz, numbering them from `start`. */
+function writeQuestions(id, list, at, start) {
+  list.forEach((q, n) => {
+    const i = start + n;
     // A written-paper question carries its model answer, not an option index.
     if (!q.choices || !q.choices.length) {
       questions.push({
@@ -323,13 +391,6 @@ function saveQuiz({ subject, level, semester, rows, parsed, sources, aiCount = 0
       preamble: null,
     });
   });
-
-  for (const row of rows) {
-    if (links.some((l) => l.quiz_id === id && l.course_id === row.id)) continue;
-    links.push({ quiz_id: id, course_id: row.id, saved_at: at });
-  }
-
-  return { id, title, rows: rows.length };
 }
 
 // ─── Archive walking ────────────────────────────────────────────────
@@ -341,7 +402,7 @@ const zips = readdirSync(ARCHIVE_DIR).filter((n) => /^(Level|Lev)\s*\d+.*\.zip$/
 const plan = [];
 let saved = 0;
 
-for (const name of zips.sort()) {
+for (const name of NO_ZIPS ? [] : zips.sort()) {
   const path = join(ARCHIVE_DIR, name);
   const folders = new Map();
   for (const entry of listEntries(path).filter(isCandidate)) {
@@ -380,14 +441,7 @@ for (const name of zips.sort()) {
     const sources = [];
     for (const entry of entries) {
       const file = join(dir, entry);
-      const { text } = await extractText(file).catch(() => ({ text: "" }));
-      if (!text) continue;
-      let fileQuestions = parseMcqs(text, {
-        maxQuestions: 400,
-        allowMissingAnswer: AI,
-      }).questions;
-      // A written paper prints no options, so the MCQ parser finds nothing.
-      if (!fileQuestions.length && AI) fileQuestions = parseStems(text).questions;
+      const fileQuestions = await questionsFromFile(file, subject);
       if (!fileQuestions.length) continue;
       let kept = 0;
       for (const q of fileQuestions) {
@@ -549,7 +603,7 @@ function termFor(subject) {
 
 if (!process.argv.includes("--no-loose")) {
   const TEXT_EXT = new Set([".pdf", ".docx", ".doc", ".txt"]);
-  const loose = readdirSync(ARCHIVE_DIR, { withFileTypes: true })
+  const loose = readdirSync(LOOSE_DIR, { withFileTypes: true })
     .filter((e) => e.isFile() && TEXT_EXT.has(extname(e.name).toLowerCase()))
     .map((e) => e.name)
     .sort();
@@ -559,14 +613,30 @@ if (!process.argv.includes("--no-loose")) {
   let unnamed = 0;
 
   for (const name of loose) {
-    const { text } = await extractText(join(ARCHIVE_DIR, name)).catch(() => ({ text: "" }));
-    if (!text) {
+    const full = join(LOOSE_DIR, name);
+    const { text } = await extractText(full).catch(() => ({ text: "" }));
+    // A scanned paper has no text layer: read its page pictures with the AI.
+    let scan = null;
+    if (OCR && AI && /\.pdf$/i.test(name) && text.replace(/\s/g, "").length < 60) {
+      try {
+        const { extractExamPages } = await import("./ocr.mjs");
+        scan = await extractExamPages(readFileSync(full), { filePath: full });
+      } catch (err) {
+        plan.push({ file: name, status: "unreadable", error: String(err.message || err).slice(0, 120) });
+        continue;
+      }
+    }
+    if (!text && !scan) {
       plan.push({ file: name, status: "unreadable" });
       continue;
     }
 
-    // The file name first, then the header or topic inside the paper.
-    const row = courseForFile(name) || courseForText(text);
+    // The file name first, then the header or topic inside the paper, then the
+    // course name the page itself prints.
+    const row =
+      courseForFile(name) ||
+      (text ? courseForText(text) : null) ||
+      (scan?.subject ? courseForPhrase(scan.subject) : null);
     if (!row) {
       unnamed++;
       continue;
@@ -585,12 +655,9 @@ if (!process.argv.includes("--no-loose")) {
       continue;
     }
 
-    let fileQuestions = parseMcqs(text, {
-      maxQuestions: 400,
-      allowMissingAnswer: AI,
-    }).questions;
-    // A written paper prints no options, so the MCQ parser finds nothing.
-    if (!fileQuestions.length && AI) fileQuestions = parseStems(text).questions;
+    const fileQuestions = scan
+      ? scan.questions
+      : await questionsFromFile(full, subject, text);
     if (!fileQuestions.length) {
       plan.push({ file: name, subject, status: "no-questions" });
       continue;
