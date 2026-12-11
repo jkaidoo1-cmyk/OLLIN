@@ -97,6 +97,7 @@ export default function MyQuizzesPage() {
         setQuizzes((prev) => prev.filter((q) => q.id !== quiz.id));
         invalidateResource("quizzes");
         invalidateResource("my-quizzes");
+        invalidateResource("dashboard");
         toast.success(`"${quiz.title}" removed from this browser`);
         return;
       }
@@ -108,6 +109,7 @@ export default function MyQuizzesPage() {
       // Keep the warmed lists in step, or a later visit resurrects the row.
       invalidateResource("quizzes");
       invalidateResource("my-quizzes");
+      invalidateResource("dashboard");
       // Confirm the quiz is really gone before claiming it is. A success
       // response that deleted nothing is how a removed quiz came back.
       let stillThere = false;

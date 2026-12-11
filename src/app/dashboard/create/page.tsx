@@ -494,6 +494,7 @@ export default function CreateQuizPage() {
         // reload — which looks exactly like "the quiz didn't save".
         invalidateResource("quizzes");
         invalidateResource("my-quizzes");
+        invalidateResource("dashboard");
         // Notify quiz creator
         const { addNotification } = await import("@/lib/local");
         addNotification(

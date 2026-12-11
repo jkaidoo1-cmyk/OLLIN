@@ -188,6 +188,16 @@ export function warmResource<T>(key: string, fetcher: Fetcher<T>): Promise<T> {
   return promise;
 }
 
+/**
+ * Store a resource that a page fetched itself, so the next visit paints it at
+ * once instead of showing the loading skeleton again.
+ */
+export function putResource<T>(key: string, data: T) {
+  const at = Date.now();
+  memory.set(key, { data, at });
+  writePersisted(key, data, at);
+}
+
 /** Drop one resource after a mutation, in memory and in sessionStorage. */
 export function invalidateResource(key: string) {
   generations.set(key, (generations.get(key) ?? 0) + 1);

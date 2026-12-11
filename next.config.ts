@@ -2,6 +2,15 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   /**
+   * Keep the client router cache for a few minutes. Next drops the payload of
+   * a dynamic page as soon as you leave it by default, so going back to a page
+   * you just visited asked the server for it again. A page that keeps its own
+   * data (see lib/prefetch) then paints at once instead of reloading.
+   */
+  experimental: {
+    staleTimes: { dynamic: 300, static: 300 },
+  },
+  /**
    * File extraction requires these at runtime instead of bundling them:
    * - pdfjs-dist: it locates its own worker relative to import.meta.url, so a
    *   bundled chunk breaks it ("Setting up fake worker failed").

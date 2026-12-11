@@ -8,7 +8,7 @@ import { useRouter } from "next/navigation";
 import { isLocalMode, disableLocalMode, clearLocalUser, getLocalUser } from "@/lib/local";
 import { createClient } from "@/lib/supabase/client";
 import { usePendingAction } from "@/lib/use-pending-action";
-import { invalidateResource, warmResource } from "@/lib/prefetch";
+import { getResource, invalidateResource, putResource, warmResource } from "@/lib/prefetch";
 import { loadMyQuizzes } from "@/lib/quizzes-sync";
 
 /**
@@ -70,6 +70,7 @@ export default function ProfilePage() {
     invalidateResource("courses");
     invalidateResource("saved-quizzes");
     invalidateResource("my-quizzes");
+    invalidateResource("dashboard");
     try {
       await Promise.all([
         warmResource("courses", async () => {
@@ -124,12 +125,19 @@ export default function ProfilePage() {
   }, []);
 
   useEffect(() => {
+    // Show the profile from the last visit at once; the fetch refreshes it.
+    const cached = getResource<Me>("profile");
+    if (cached) {
+      setMe(cached.data);
+      setLoading(false);
+    }
     (async () => {
       try {
         const res = await fetch("/api/auth/me");
         if (res.ok) {
           const data = await res.json();
           setMe(data.user);
+          putResource("profile", data.user);
           return;
         }
         // Local mode keeps the signed-in user in localStorage, which never

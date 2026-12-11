@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Users, BookOpen, CheckCircle, BarChart3, LifeBuoy, Eraser } from "lucide-react";
 import { useConfirm, useToast } from "@/components/ui/toast";
 import { isLocalMode } from "@/lib/local";
+import { getResource, putResource } from "@/lib/prefetch";
 
 export default function AdminOverviewPage() {
   const confirmDialog = useConfirm();
@@ -19,6 +20,20 @@ export default function AdminOverviewPage() {
   const isLocal = isLocalMode();
 
   useEffect(() => {
+    // Paint the last overview at once; the fetch below refreshes it.
+    const cached = getResource<{
+      stats: typeof stats;
+      recentUsers: any[];
+      recentQuizzes: any[];
+      supportMsgs: any[];
+    }>("admin-overview");
+    if (cached) {
+      setStats(cached.data.stats);
+      setRecentUsers(cached.data.recentUsers);
+      setRecentQuizzes(cached.data.recentQuizzes);
+      setSupportMsgs(cached.data.supportMsgs);
+      setLoading(false);
+    }
     fetchOverview();
   }, []);
 
@@ -76,15 +91,27 @@ export default function AdminOverviewPage() {
       setRecentQuizzes(quizzes.slice(0, 5));
 
       // Support requests — system notifications addressed to admins
+      let support: any[] = [];
       try {
         const supRes = await fetch("/api/notifications");
         if (supRes.ok) {
           const supData = await supRes.json();
-          setSupportMsgs(
-            (supData.notifications || []).filter((n: any) => n.title?.startsWith("Support:"))
-          );
+          support = (supData.notifications || []).filter((n: any) => n.title?.startsWith("Support:"));
+          setSupportMsgs(support);
         }
       } catch { /* ignore */ }
+
+      putResource("admin-overview", {
+        stats: {
+          totalUsers: users.length,
+          totalQuizzes: quizzes.length,
+          totalAttempts,
+          publishedQuizzes: quizzes.filter((q: any) => q.status === "published").length,
+        },
+        recentUsers: users.slice(0, 5),
+        recentQuizzes: quizzes.slice(0, 5),
+        supportMsgs: support,
+      });
     } catch { /* ignore */ } finally {
       setLoading(false);
     }

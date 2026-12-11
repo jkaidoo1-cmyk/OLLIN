@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { isLocalMode, getLocalAttempts, getLocalUser } from "@/lib/local";
 import { SkeletonText, SkeletonStats } from "@/components/Skeleton";
-import { warmResource } from "@/lib/prefetch";
+import { useResource, warmResource } from "@/lib/prefetch";
 import { recallSession } from "@/lib/offline-session";
 import { loadQuizzes } from "@/lib/quizzes-sync";
 import { Quiz, QuizAttempt } from "@/lib/types";
@@ -34,101 +34,106 @@ async function fetchAttemptsFor(quizList: Quiz[]): Promise<QuizAttempt[]> {
       }
     }
   };
-  try {
-    const batchIds = quizList.map((q) => q.id).filter((id) => UUID_RE_ID.test(id));
-    if (batchIds.length) {
-      const res = await fetch(`/api/attempts?quiz_ids=${batchIds.map(encodeURIComponent).join(",")}`);
+  // The batch form accepts any quiz id, including the file-store "pq-…" and
+  // "local-quiz-…" ids. Asking one quiz at a time made a host with a hundred
+  // past papers wait a hundred round trips before the page left its skeleton.
+  const ids = quizList.map((q) => q.id).filter(Boolean);
+  const CHUNK = 40;
+  for (let i = 0; i < ids.length; i += CHUNK) {
+    const chunk = ids.slice(i, i + CHUNK);
+    try {
+      const res = await fetch(`/api/attempts?quiz_ids=${chunk.map(encodeURIComponent).join(",")}`);
       if (res.ok) collect((await res.json()).attempts || []);
-    }
-    for (const id of quizList.map((q) => q.id).filter((id) => !UUID_RE_ID.test(id))) {
-      const res = await fetch(`/api/attempts?quiz_id=${encodeURIComponent(id)}`);
-      if (res.ok) collect((await res.json()).attempts || []);
-    }
-  } catch { /* attempts are a nice-to-have; the quiz list still renders */ }
+    } catch { /* attempts are a nice-to-have; the quiz list still renders */ }
+  }
   return collected;
 }
 
+type DashboardData = { userName: string; quizzes: Quiz[]; attempts: QuizAttempt[] };
+
 export default function DashboardPage() {
-  const [quizzes, setQuizzes] = useState<Quiz[]>([]);
-  const [allAttempts, setAllAttempts] = useState<QuizAttempt[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [userName, setUserName] = useState("");
   const [code, setCode] = useState("");
   const router = useRouter();
 
-  useEffect(() => {
-    const fetchData = async () => {
-      if (isLocalMode()) {
-        const localUser = getLocalUser();
-        if (localUser) setUserName(localUser.full_name.split(" ")[0]);
-        // Warmed on layout mount — typically already resolved at first paint.
-        const quizList = await loadQuizzes();
-        setQuizzes(quizList);
-        const attempts: QuizAttempt[] = [];
-        for (const q of quizList) {
-          attempts.push(...getLocalAttempts(q.id));
-        }
-        const seenIds = new Set(attempts.map((a) => a.id));
-        for (const a of await fetchAttemptsFor(quizList)) {
-          if (!seenIds.has(a.id)) {
-            attempts.push(a);
-            seenIds.add(a.id);
-          }
-        }
-        setAllAttempts(attempts);
-        setLoading(false);
-        return;
+  // Cached under "dashboard": coming back from another page paints the last
+  // copy at once and refreshes it in the background, so the page never shows
+  // its skeleton again for the same session.
+  const fetchDashboard = useCallback(async (): Promise<DashboardData> => {
+    if (isLocalMode()) {
+      const localUser = getLocalUser();
+      // Warmed on layout mount — typically already resolved at first paint.
+      const quizList = await loadQuizzes();
+      const attempts: QuizAttempt[] = [];
+      for (const q of quizList) {
+        attempts.push(...getLocalAttempts(q.id));
       }
-
-      // Deployed: the app's own signed session cookie is the session. Checking
-      // Supabase auth first bounced every signed-in student back to /login, so
-      // signing in looked like the site hanging and then looping.
-      let me: { id: string; email?: string | null; full_name?: string | null } | null = null;
-      let unreachable = false;
-      try {
-        // The layout asks the same question on mount; the warm cache means this
-        // resolves without a second round trip.
-        const data = await warmResource<{ ok: boolean; user?: any }>("me", async () => {
-          const res = await fetch("/api/auth/me");
-          const body = await res.json().catch(() => ({}));
-          return { ok: res.ok, ...body };
-        });
-        if (data?.ok && data.user) me = data.user;
-        unreachable = typeof navigator !== "undefined" && navigator.onLine === false;
-      } catch { unreachable = true; }
-
-      if (!me && unreachable) {
-        // Offline: the account remembered on this device is the one whose
-        // cached quizzes and attempts are on it. Show them instead of a login
-        // screen that cannot sign anyone in.
-        const known = recallSession();
-        if (known) {
-          me = { id: known.id, email: known.email, full_name: known.full_name };
+      const seenIds = new Set(attempts.map((a) => a.id));
+      for (const a of await fetchAttemptsFor(quizList)) {
+        if (!seenIds.has(a.id)) {
+          attempts.push(a);
+          seenIds.add(a.id);
         }
       }
+      return {
+        userName: localUser ? localUser.full_name.split(" ")[0] : "",
+        quizzes: quizList,
+        attempts,
+      };
+    }
 
-      if (!me) {
-        router.push("/login");
-        return;
+    // Deployed: the app's own signed session cookie is the session. Checking
+    // Supabase auth first bounced every signed-in student back to /login, so
+    // signing in looked like the site hanging and then looping.
+    let me: { id: string; email?: string | null; full_name?: string | null } | null = null;
+    let unreachable = false;
+    try {
+      // The layout asks the same question on mount; the warm cache means this
+      // resolves without a second round trip.
+      const data = await warmResource<{ ok: boolean; user?: any }>("me", async () => {
+        const res = await fetch("/api/auth/me");
+        const body = await res.json().catch(() => ({}));
+        return { ok: res.ok, ...body };
+      });
+      if (data?.ok && data.user) me = data.user;
+      unreachable = typeof navigator !== "undefined" && navigator.onLine === false;
+    } catch { unreachable = true; }
+
+    if (!me && unreachable) {
+      // Offline: the account remembered on this device is the one whose
+      // cached quizzes and attempts are on it. Show them instead of a login
+      // screen that cannot sign anyone in.
+      const known = recallSession();
+      if (known) {
+        me = { id: known.id, email: known.email, full_name: known.full_name };
       }
+    }
 
-      setUserName((me.full_name || me.email || "").split(" ")[0]);
+    if (!me) {
+      router.push("/login");
+      return { userName: "", quizzes: [], attempts: [] };
+    }
 
-      // "My quizzes" are the ones this session hosts. One list request, then
-      // one batched attempts request — not a request per quiz.
-      // The layout already warmed this list on mount, so this usually resolves
-      // without another 1-2s round trip.
-      let quizList: Quiz[] = [];
-      try {
-        const list = await loadQuizzes();
-        quizList = list.filter((q) => q.host_id === me!.id);
-      } catch { /* render the empty state rather than a redirect */ }
-      setQuizzes(quizList);
-      setAllAttempts(await fetchAttemptsFor(quizList));
-      setLoading(false);
+    // "My quizzes" are the ones this session hosts. One list request, then
+    // one batched attempts request — not a request per quiz.
+    // The layout already warmed this list on mount, so this usually resolves
+    // without another 1-2s round trip.
+    let quizList: Quiz[] = [];
+    try {
+      const list = await loadQuizzes();
+      quizList = list.filter((q) => q.host_id === me!.id);
+    } catch { /* render the empty state rather than a redirect */ }
+
+    return {
+      userName: (me.full_name || me.email || "").split(" ")[0],
+      quizzes: quizList,
+      attempts: await fetchAttemptsFor(quizList),
     };
-    fetchData();
   }, [router]);
+
+  const { data, loading } = useResource<DashboardData>("dashboard", fetchDashboard);
+  const quizzes = data?.quizzes ?? [];
+  const allAttempts = data?.attempts ?? [];
+  const userName = data?.userName ?? "";
 
   const joinQuiz = (e: React.FormEvent) => {
     e.preventDefault();

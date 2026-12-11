@@ -6,6 +6,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { isLocalMode, getLocalQuizById, getLocalQuestions, getLocalAttempts } from "@/lib/local";
 import { Quiz, Question, QuizAttempt } from "@/lib/types";
+import { getResource, putResource } from "@/lib/prefetch";
 import {
   ArrowLeft,
   Copy,
@@ -56,6 +57,16 @@ export default function QuizDetailPage() {
   const toast = useToast();
 
   useEffect(() => {
+    // Paint the copy from the last visit at once; the fetch below refreshes it.
+    const cacheKey = `quiz-${quizId}`;
+    const cached = getResource<{ quiz: Quiz; questions: Question[]; attempts: AttemptWithAnswers[] }>(cacheKey);
+    if (cached) {
+      setQuiz(cached.data.quiz);
+      setQuestions(cached.data.questions);
+      setAttempts(cached.data.attempts);
+      setLoading(false);
+    }
+
     const fetchQuiz = async () => {
       if (isLocalMode()) {
         const localQuiz = getLocalQuizById(quizId);
@@ -76,6 +87,9 @@ export default function QuizDetailPage() {
           const seenIds = new Set(localAttempts.map((a) => a.id));
           const merged = [...localAttempts, ...serverAttempts.filter((a) => !seenIds.has(a.id))];
           setAttempts(merged);
+          if (localQuiz) {
+            putResource(cacheKey, { quiz: localQuiz, questions: getLocalQuestions(quizId), attempts: merged });
+          }
         }
         setLoading(false);
         return;
@@ -117,6 +131,11 @@ export default function QuizDetailPage() {
 
       if (attemptData) setAttempts(attemptData);
 
+      putResource(cacheKey, {
+        quiz: quizData,
+        questions: qData || [],
+        attempts: attemptData || [],
+      });
       setLoading(false);
     };
 
