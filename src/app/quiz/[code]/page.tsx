@@ -867,11 +867,9 @@ export default function QuizPage() {
           </div>
         </header>
         <div className="flex-1 flex items-center justify-center px-4 py-8">
-          <div className="w-full max-w-md md:max-w-3xl">
-            <div className="app-card p-5 md:p-8">
-              <div className="md:grid md:grid-cols-[1.05fr_0.95fr] md:gap-8 md:items-center">
-              <div>
-              <h1 className="text-xl font-extrabold text-[var(--ink)] mb-0.5">{quiz!.title}</h1>
+          <div className="w-full max-w-md md:max-w-xl">
+            <div className="app-card p-5 md:p-7">
+              <h1 className="text-xl md:text-2xl font-extrabold text-[var(--ink)] mb-0.5">{quiz!.title}</h1>
 
               <div className="bg-[var(--surface-2)] rounded-2xl p-4 my-4 text-sm space-y-2">
                 <div className="flex justify-between">
@@ -913,8 +911,6 @@ export default function QuizPage() {
                 </div>
               )}
 
-              </div>
-              <div>
               {!isPractice && (
                 <div className="mb-4">
                   {currentUser ? (
@@ -955,8 +951,6 @@ export default function QuizPage() {
               >
                 Start quiz
               </button>
-              </div>
-              </div>
             </div>
           </div>
         </div>
