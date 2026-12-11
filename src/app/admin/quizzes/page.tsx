@@ -28,6 +28,9 @@ export default function AdminQuizzesPage() {
   // The quiz ↔ course links, read once per change. Asking the store inside the
   // row render meant one read per quiz per course, which locked the page.
   const [savedLinks, setSavedLinks] = useState<SavedQuiz[]>([]);
+  // A past-paper bank can run past 1,000 questions. The expanded row shows a
+  // page of them and adds more on request, instead of drawing them all.
+  const [questionShown, setQuestionShown] = useState(25);
   const savedCountByQuiz = useMemo(() => {
     const counts = new Map<string, number>();
     for (const link of savedLinks) {
@@ -141,6 +144,7 @@ export default function AdminQuizzesPage() {
       setExpandedId(null);
     } else {
       setExpandedId(id);
+      setQuestionShown(25);
       loadQuestions(id);
     }
   };
@@ -369,7 +373,7 @@ export default function AdminQuizzesPage() {
                       <>
                         <p className="text-xs font-semibold text-[#666] mb-3">Questions</p>
                         <div className="space-y-2">
-                          {questions.map((q: any, idx: number) => (
+                          {questions.slice(0, questionShown).map((q: any, idx: number) => (
                             <div key={q.id} className="bg-white border border-[#e0e0e0] rounded p-3">
                               <div className="flex items-start gap-2">
                                 <span className="w-5 h-5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold flex items-center justify-center flex-shrink-0 mt-0.5">
@@ -408,6 +412,15 @@ export default function AdminQuizzesPage() {
                               </div>
                             </div>
                           ))}
+                          {questions.length > questionShown && (
+                            <button
+                              type="button"
+                              onClick={() => setQuestionShown((n) => n + 100)}
+                              className="w-full text-xs px-3 py-2 rounded border border-[#e0e0e0] bg-white text-[#666] hover:border-green-400"
+                            >
+                              Show more questions ({questionShown} of {questions.length})
+                            </button>
+                          )}
                         </div>
                       </>
                     ) : (

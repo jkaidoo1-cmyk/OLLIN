@@ -104,6 +104,14 @@ export default function QuizPage() {
 
 
   const [answers, setAnswers] = useState<Record<string, string>>({});
+  // A paper is shown a page at a time. Drawing every question at once froze
+  // the screen on a long past-paper bank (one runs past 1,000 questions), and
+  // each keystroke re-drew them all.
+  const [page, setPage] = useState(0);
+  // A different paper starts at its first page.
+  useEffect(() => {
+    setPage(0);
+  }, [quiz?.id]);
   // Photos of a written answer's working, keyed by question id. Sent once with
   // the submission — they are part of the attempt, not a separate draft.
   const [answerImages, setAnswerImages] = useState<Record<string, string>>({});
@@ -1153,6 +1161,87 @@ export default function QuizPage() {
   // passage instead of repeating it on every card.
   const groups = groupQuestions(questions);
 
+  // Pages of questions, cut only between case passages: a passage shared by a
+  // run of questions is printed once, so a cut inside the run would leave the
+  // questions without it.
+  const PAGE_SIZE = 25;
+  const pageRanges: Array<[number, number]> = [];
+  {
+    const preambleKey = (q: Question) => String(q.preamble ?? "").replace(/\s+/g, " ").trim();
+    let start = 0;
+    let count = 0;
+    let i = 0;
+    while (i < questions.length) {
+      const key = preambleKey(questions[i]);
+      let end = i + 1;
+      if (key) {
+        while (end < questions.length && preambleKey(questions[end]) === key) end++;
+      }
+      const run = end - i;
+      if (count > 0 && count + run > PAGE_SIZE) {
+        pageRanges.push([start, i]);
+        start = i;
+        count = 0;
+      }
+      count += run;
+      i = end;
+    }
+    if (start < questions.length) pageRanges.push([start, questions.length]);
+  }
+  const pageCount = Math.max(1, pageRanges.length);
+  const currentPage = Math.min(page, pageCount - 1);
+  const [pageFrom, pageTo] = pageRanges[currentPage] ?? [0, questions.length];
+  const goToPage = (next: number) => {
+    setPage(Math.max(0, Math.min(pageCount - 1, next)));
+    if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+  const firstUnanswered = questions.findIndex((q) => !answers[q.id]);
+  const goToFirstUnanswered = () => {
+    if (firstUnanswered < 0) return;
+    const target = pageRanges.findIndex(([from, to]) => firstUnanswered >= from && firstUnanswered < to);
+    if (target >= 0) goToPage(target);
+  };
+
+  const pager = pageCount > 1 ? (
+    <div className="app-card p-3 flex items-center gap-2">
+      <button
+        type="button"
+        onClick={() => goToPage(currentPage - 1)}
+        disabled={currentPage === 0}
+        className="text-xs font-semibold px-3 min-h-[36px] rounded-lg border border-[var(--border-strong)] text-[var(--ink-soft)] disabled:opacity-40"
+      >
+        Previous
+      </button>
+      <div className="flex-1 min-w-0 text-center">
+        <p className="text-xs font-semibold text-[var(--ink)] tabular-nums">
+          Questions {pageFrom + 1}–{pageTo} of {questions.length}
+        </p>
+        <p className="text-[11px] text-[var(--ink-muted)] tabular-nums">
+          Page {currentPage + 1} of {pageCount}
+        </p>
+      </div>
+      {firstUnanswered >= 0 && firstUnanswered < pageFrom ? (
+        <button
+          type="button"
+          onClick={goToFirstUnanswered}
+          className="text-xs font-semibold px-3 min-h-[36px] rounded-lg border border-[var(--border-strong)] text-[var(--primary-strong)]"
+          title="Go to the first question you have not answered"
+        >
+          Next unanswered
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={() => goToPage(currentPage + 1)}
+          disabled={currentPage >= pageCount - 1}
+          className="btn-primary text-xs px-3 min-h-[36px] disabled:opacity-40"
+        >
+          Next
+        </button>
+      )}
+    </div>
+  ) : null;
+
   return (
     <div className="min-h-screen flex flex-col">
       <header className="glass-strong sticky top-0 z-50">
@@ -1195,7 +1284,10 @@ export default function QuizPage() {
             </div>
           )}
 
-          {questions.map((q, idx) => {
+          {pager}
+
+          {questions.slice(pageFrom, pageTo).map((q, i) => {
+            const idx = pageFrom + i;
             const group = groups.get(q.id);
             const showContext = !!(q.preamble && printsContext(group));
             return (
@@ -1335,6 +1427,8 @@ export default function QuizPage() {
             </Fragment>
             );
           })}
+
+          {pager}
 
           <div className="sticky bottom-0 -mx-4 sm:mx-0 px-4 sm:px-0 pt-3 pb-[calc(0.75rem_+_env(safe-area-inset-bottom))] sm:pb-3 bg-white/95 backdrop-blur border-t border-[#e0e0e0] flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2">
             <button

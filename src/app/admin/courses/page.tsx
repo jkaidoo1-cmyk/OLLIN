@@ -58,6 +58,9 @@ export default function AdminCoursesPage() {
   // Which semester's courses the list shows. The catalogue holds both, and a
   // programme's semester 2 has its own courses.
   const [semesterFilter, setSemesterFilter] = useState<"all" | 1 | 2>("all");
+  // The catalogue holds more than 1,500 rows. The list starts short and grows
+  // on demand, so the first paint is not every row at once.
+  const [courseShown, setCourseShown] = useState(60);
   const [formError, setFormError] = useState("");
   const [loadError, setLoadError] = useState("");
 
@@ -557,7 +560,7 @@ export default function AdminCoursesPage() {
         </div>
       ) : (
         <div className="space-y-2">
-          {listedCourses.map((course) => {
+          {listedCourses.slice(0, courseShown).map((course) => {
             const isPendingAdd = pending.some((a) => a.type === "add" && a.course.id === course.id);
             const isPendingUpdate = pending.some((a) => a.type === "update" && a.course.id === course.id);
             const isPendingDelete = pending.some((a) => a.type === "delete" && a.courseId === course.id);
@@ -682,6 +685,17 @@ export default function AdminCoursesPage() {
               </div>
             );
           })}
+          {listedCourses.length > courseShown && (
+            <div className="text-center pt-2">
+              <button
+                type="button"
+                onClick={() => setCourseShown((n) => n + 200)}
+                className="text-xs px-4 py-2 border border-[#e0e0e0] rounded hover:border-green-400 text-[#666]"
+              >
+                Show more courses ({courseShown} of {listedCourses.length})
+              </button>
+            </div>
+          )}
         </div>
       )}
 
