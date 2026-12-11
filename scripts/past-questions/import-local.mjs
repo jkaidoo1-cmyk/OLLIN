@@ -27,7 +27,7 @@
  */
 
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { extname, join, resolve } from "node:path";
+import { basename, extname, join, resolve } from "node:path";
 import { randomBytes } from "node:crypto";
 import {
   describeEntry,
@@ -53,7 +53,7 @@ const COURSE_FILTER = (flag("--courses") || "")
   .split(",")
   .map((s) => s.trim().toUpperCase())
   .filter(Boolean);
-const MAX_QUESTIONS = Number(flag("--max") || 200);
+const MAX_QUESTIONS = Number(flag("--max") || 2000);
 const MAX_PAPERS = Number(flag("--papers") || 40);
 // Solve papers that print no answer key with the app's AI providers.
 const AI = process.argv.includes("--ai");
@@ -63,6 +63,23 @@ const OCR = process.env.OLLIN_OCR === "1";
 const LOOSE_DIR = flag("--folder") ? resolve(ROOT, flag("--folder")) : ARCHIVE_DIR;
 // Skip the archive zips (a loose-folder run does not need them again).
 const NO_ZIPS = process.argv.includes("--no-zips");
+// Read the loose folder's subfolders too (the papers already moved aside).
+const RECURSIVE = process.argv.includes("--recursive");
+const TEXT_EXT = new Set([".pdf", ".docx", ".doc", ".txt"]);
+
+/** Every readable paper under a folder, subfolders included when asked. */
+function looseFiles(dir) {
+  const out = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (RECURSIVE) out.push(...looseFiles(full));
+      continue;
+    }
+    if (TEXT_EXT.has(extname(entry.name).toLowerCase())) out.push(full);
+  }
+  return out;
+}
 
 const read = (name) => JSON.parse(readFileSync(join(ROOT, name), "utf-8"));
 const write = (name, value) => writeFileSync(join(ROOT, name), JSON.stringify(value, null, 2));
@@ -191,7 +208,7 @@ async function questionsFromFile(file, subject, knownText) {
     }
   }
   if (!text) return [];
-  const found = parseMcqs(text, { maxQuestions: 400, allowMissingAnswer: AI }).questions;
+  const found = parseMcqs(text, { maxQuestions: 5000, allowMissingAnswer: AI }).questions;
   // A written paper prints no options, so the MCQ parser finds nothing.
   if (!found.length && AI) return parseStems(text).questions;
   return found;
@@ -269,7 +286,7 @@ async function resolvePending(parsed, subject, label, fileName) {
   return { questions: [...answered, ...solved], pending: needSolve, solved: solved.length };
 }
 
-function saveQuiz({ subject, level, semester, rows, parsed, sources, aiCount = 0 }) {
+function saveQuiz({ subject, level, semester, rows, parsed, sources, aiCount = 0, appendToNewest = false }) {
   // One subject already has one quiz per class row, so its copies share a
   // title: the number of distinct titles is how many versions exist, not the
   // number of rows carrying them.
@@ -277,7 +294,17 @@ function saveQuiz({ subject, level, semester, rows, parsed, sources, aiCount = 0
   const version = new Set(existing.map((q) => q.title)).size;
   const base = words(subject).replace(/ /g, "-");
   const slug = version === 0 ? base : `${base}-${versionLabel(version).toLowerCase()}`;
-  const id = `pq-${rows[0].id}-${level}-${semester}-${slug}`;
+  // A loose folder is read again as more of its papers appear. Appending to the
+  // newest copy keeps the subject at one growing quiz instead of adding a new
+  // "Past Questions III" each run; the questions already there are skipped by
+  // the caller, so only the new ones are written.
+  const newest = appendToNewest && existing.length
+    ? existing
+        .slice()
+        .sort((a, b) => String(a.created_at || "").localeCompare(String(b.created_at || "")))
+        .pop()
+    : null;
+  const id = newest ? newest.id : `pq-${rows[0].id}-${level}-${semester}-${slug}`;
   const title =
     version === 0
       ? `${subject} — Past Questions`
@@ -316,6 +343,22 @@ function saveQuiz({ subject, level, semester, rows, parsed, sources, aiCount = 0
     already.updated_at = at;
     linkRows();
     return { id, title: already.title, rows: rows.length, added: fresh.length };
+  }
+
+  if (newest) {
+    // The copy is the quiz; only its questions grow.
+    const mine = questions.filter((q) => q.quiz_id === id);
+    const have = new Set(mine.map((q) => stemKey(q.question_text || "")));
+    const fresh = parsed.filter((q) => !have.has(stemKey(q.question)));
+    if (!fresh.length) {
+      linkRows();
+      return { id, title: newest.title, rows: rows.length, added: 0 };
+    }
+    writeQuestions(id, fresh, at, mine.length);
+    newest.description = describe(mine.length + fresh.length);
+    newest.updated_at = at;
+    linkRows();
+    return { id, title: newest.title, rows: rows.length, added: fresh.length };
   }
 
   quizzes.push({
@@ -602,18 +645,14 @@ function termFor(subject) {
 }
 
 if (!process.argv.includes("--no-loose")) {
-  const TEXT_EXT = new Set([".pdf", ".docx", ".doc", ".txt"]);
-  const loose = readdirSync(LOOSE_DIR, { withFileTypes: true })
-    .filter((e) => e.isFile() && TEXT_EXT.has(extname(e.name).toLowerCase()))
-    .map((e) => e.name)
-    .sort();
+  const loose = looseFiles(LOOSE_DIR).sort();
 
   // One quiz per subject, however many papers of it sit loose in the folder.
   const bySubject = new Map();
   let unnamed = 0;
 
-  for (const name of loose) {
-    const full = join(LOOSE_DIR, name);
+  for (const full of loose) {
+    const name = basename(full);
     const { text } = await extractText(full).catch(() => ({ text: "" }));
     // A scanned paper has no text layer: read its page pictures with the AI.
     let scan = null;
@@ -706,6 +745,7 @@ if (!process.argv.includes("--no-loose")) {
         parsed: kept,
         sources: group.sources,
         aiCount: resolved.solved,
+        appendToNewest: true,
       });
       write(".ollin-quizzes.json", quizzes);
       write(".ollin-questions.json", questions);

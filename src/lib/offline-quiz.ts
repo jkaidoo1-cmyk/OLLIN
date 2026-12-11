@@ -23,12 +23,13 @@ import type { Question, Quiz } from "./types";
  */
 
 const BUNDLE_PREFIX = "ollin_quiz_bundle:";
+const INDEX_KEY = "ollin_quiz_bundle_index";
 const PENDING_KEY = "ollin_pending_attempts";
 /** A single stored paper is capped so one huge quiz cannot fill the origin. */
 const MAX_BUNDLE_BYTES = 900_000;
-/** Enough for every quiz in a class's list, which is what the list warms. */
-const MAX_BUNDLES = 24;
 const MAX_PENDING = 20;
+/** A stored paper is reused for this long before the server is asked again. */
+const BUNDLE_TTL_MS = 12 * 60 * 60 * 1000;
 
 export interface OfflineQuizBundle {
   quiz: Quiz;
@@ -89,6 +90,48 @@ function bundleKeys(): string[] {
   return keys;
 }
 
+/**
+ * A small list of what is stored: quiz id, share code and save time.
+ *
+ * Without it, finding the oldest paper or the paper behind a share code meant
+ * reading and parsing every stored bundle. That is megabytes of JSON on the
+ * page thread, and it froze the screen once the list grew.
+ */
+interface BundleIndexEntry {
+  id: string;
+  code: string;
+  savedAt: string;
+}
+
+function readIndex(): BundleIndexEntry[] {
+  const s = storage();
+  if (!s) return [];
+  try {
+    const parsed = JSON.parse(s.getItem(INDEX_KEY) || "[]");
+    return Array.isArray(parsed) ? (parsed as BundleIndexEntry[]).filter((e) => e && e.id) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeIndex(entries: BundleIndexEntry[]): void {
+  const s = storage();
+  if (!s) return;
+  try {
+    s.setItem(INDEX_KEY, JSON.stringify(entries));
+  } catch {
+    /* the index is a shortcut, not the data */
+  }
+}
+
+function indexUpsert(entry: BundleIndexEntry): void {
+  writeIndex([...readIndex().filter((e) => e.id !== entry.id), entry]);
+}
+
+function indexRemove(id: string): void {
+  writeIndex(readIndex().filter((e) => e.id !== id));
+}
+
 function readBundle(key: string): OfflineQuizBundle | null {
   const s = storage();
   if (!s) return null;
@@ -115,33 +158,53 @@ export function saveQuizBundle(bundle: OfflineQuizBundle): boolean {
   const payload = JSON.stringify(bundle);
   if (payload.length > MAX_BUNDLE_BYTES) return false;
 
-  // Drop the oldest copies when the device is holding too many.
-  const existing = bundleKeys();
-  if (existing.length >= MAX_BUNDLES) {
-    const byAge = existing
-      .map((key) => ({ key, at: Date.parse(readBundle(key)?.savedAt || "") || 0 }))
-      .sort((a, b) => a.at - b.at);
-    for (const entry of byAge.slice(0, existing.length - MAX_BUNDLES + 1)) {
-      try {
-        s.removeItem(entry.key);
-      } catch {
-        /* ignore */
-      }
-    }
-  }
+  const key = BUNDLE_PREFIX + bundle.quiz.id;
+  const entry: BundleIndexEntry = {
+    id: bundle.quiz.id,
+    code: bundle.quiz.share_code || "",
+    savedAt: bundle.savedAt || new Date().toISOString(),
+  };
 
   try {
-    s.setItem(BUNDLE_PREFIX + bundle.quiz.id, payload);
+    s.setItem(key, payload);
+    indexUpsert(entry);
     return true;
   } catch {
-    // Quota: keep the newer copy by dropping every stored paper and retrying once.
-    try {
-      for (const key of bundleKeys()) s.removeItem(key);
-      s.setItem(BUNDLE_PREFIX + bundle.quiz.id, payload);
-      return true;
-    } catch {
-      return false;
+    // Quota: no fixed number of papers suits every phone, so make room by
+    // dropping the oldest saved papers one at a time until this one fits.
+    // The index gives the age without reading a single bundle.
+    const byAge = readIndex()
+      .filter((e) => e.id !== bundle.quiz.id)
+      .sort((a, b) => (Date.parse(a.savedAt) || 0) - (Date.parse(b.savedAt) || 0));
+    for (const old of byAge) {
+      try {
+        s.removeItem(BUNDLE_PREFIX + old.id);
+        indexRemove(old.id);
+      } catch {
+        /* already gone */
+      }
+      try {
+        s.setItem(key, payload);
+        indexUpsert(entry);
+        return true;
+      } catch {
+        /* still full — drop the next oldest */
+      }
     }
+    // Papers stored before the index existed are not listed above. Drop them
+    // by key, which needs no parsing, and try once more.
+    for (const orphan of bundleKeys()) {
+      if (orphan === key) continue;
+      try {
+        s.removeItem(orphan);
+        s.setItem(key, payload);
+        indexUpsert(entry);
+        return true;
+      } catch {
+        /* keep dropping */
+      }
+    }
+    return false;
   }
 }
 
@@ -153,9 +216,22 @@ function normaliseCode(code: string): string {
 export function getQuizBundleByCode(code: string): OfflineQuizBundle | null {
   const wanted = normaliseCode(code);
   if (!wanted) return null;
+  const hit = readIndex().find((e) => normaliseCode(e.code) === wanted);
+  if (hit) {
+    const bundle = readBundle(BUNDLE_PREFIX + hit.id);
+    if (bundle) return bundle;
+  }
+  // A paper stored before the index existed: read the bundles once and list it.
   for (const key of bundleKeys()) {
     const bundle = readBundle(key);
-    if (bundle && normaliseCode(bundle.quiz.share_code) === wanted) return bundle;
+    if (bundle && normaliseCode(bundle.quiz.share_code) === wanted) {
+      indexUpsert({
+        id: bundle.quiz.id,
+        code: bundle.quiz.share_code || "",
+        savedAt: bundle.savedAt || new Date().toISOString(),
+      });
+      return bundle;
+    }
   }
   return null;
 }
@@ -173,6 +249,10 @@ export function getQuizBundleById(id: string): OfflineQuizBundle | null {
  */
 export async function fetchAndSaveQuizBundle(code: string): Promise<boolean> {
   if (typeof navigator !== "undefined" && navigator.onLine === false) return false;
+  // A paper saved in the last half day is still current. Asking again for every
+  // listed quiz on every visit kept the phone busy for no gain.
+  const stored = getQuizBundleByCode(code);
+  if (stored && Date.now() - (Date.parse(stored.savedAt) || 0) < BUNDLE_TTL_MS) return false;
   try {
     const res = await fetch(`/api/quizzes/${encodeURIComponent(code)}?include=offline`);
     if (!res.ok) return false;
@@ -369,6 +449,7 @@ export function clearOfflineQuizData(): void {
   }
   try {
     s.removeItem(PENDING_KEY);
+    s.removeItem(INDEX_KEY);
   } catch {
     /* ignore */
   }

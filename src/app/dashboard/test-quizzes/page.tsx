@@ -17,9 +17,6 @@ interface CourseWithQuizzes {
   quizzes: Quiz[];
 }
 
-/** Papers kept on the device from this list; the store caps its copies too. */
-const OFFLINE_QUIZ_LIMIT = 24;
-
 /**
  * Test quizzes — admin-saved quizzes for the student's courses.
  * All data is read from the server APIs (single source of truth):
@@ -248,13 +245,19 @@ export default function TestQuizzesPage() {
       .filter(Boolean);
     // The bundle is the paper; the warmed screen is the link that opens it.
     // Without both, tapping a quiz from this list offline reaches the offline
-    // notice instead of the quiz, so each listed quiz keeps both.
-    const unique = [...new Set(codes)].slice(0, OFFLINE_QUIZ_LIMIT);
+    // notice instead of the quiz, so each listed quiz keeps both. Every listed
+    // quiz is kept: a student who loses their connection must reach the paper
+    // they can see, not only the first few. Storage makes the room by dropping
+    // the oldest papers when the device is full.
+    const unique = [...new Set(codes)];
 
     (async () => {
       for (const quizCode of unique) {
         if (cancelled || navigator.onLine === false) return;
         if (await fetchAndSaveQuizBundle(quizCode)) warmQuizPage(quizCode);
+        // Let the page paint between papers, so the list stays usable while
+        // the device fills up.
+        await new Promise((resolve) => setTimeout(resolve, 0));
       }
     })();
 
