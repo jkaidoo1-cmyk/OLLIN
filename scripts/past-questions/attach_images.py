@@ -32,10 +32,26 @@ ROOT = Path(__file__).resolve().parents[2]
 OUT_DIR = ROOT / "public" / "papers"
 QUESTIONS = ROOT / ".ollin-questions.json"
 PAPER_DIRS = [ROOT.parent / "files"]
+CACHE = ROOT / ".cache"
+
+def needs_picture(question: dict) -> bool:
+    """True when the question cannot be answered without seeing something.
+
+    The picture words may sit in the question or in its options.
+    """
+    text = [question.get("preamble") or "", question.get("question_text") or ""]
+    options = question.get("options")
+    if isinstance(options, list):
+        text.extend(str(o) for o in options)
+    return bool(NEEDS_PICTURE.search(" ".join(text)))
+
 
 NEEDS_PICTURE = re.compile(
-    r"\b(figure|diagram|graph|chart|table below|shown below|shown above|"
-    r"the sketch|the circuit|drawing below|in the figure|from the graph)\b",
+    r"(fig(?:ure)?\.?\s*(?:q\s*)?\d)"
+    r"|((figure|diagram|graph|chart|sketch|circuit|schematic|table)[^.]{0,60}?"
+    r"(shown|below|above|given|in the))"
+    r"|((shown|below|above)[^.]{0,60}?"
+    r"(figure|diagram|graph|chart|sketch|circuit|schematic))",
     re.I,
 )
 # A line that starts the next question, so a cut stops before it. Option lines
@@ -383,11 +399,15 @@ def main() -> None:
     args = parser.parse_args()
 
     questions = json.loads(QUESTIONS.read_text(encoding="utf-8"))
+    CACHE.mkdir(exist_ok=True)
+    (CACHE / "needs-picture.json").write_text(
+        json.dumps([q.get("id") for q in questions if needs_picture(q)], indent=1),
+        encoding="utf-8",
+    )
     targets = [
         q
         for q in questions
-        if NEEDS_PICTURE.search(q.get("question_text") or "")
-        and (args.redo or not q.get("figure"))
+        if needs_picture(q) and (args.redo or not q.get("figure"))
     ]
     if args.skip:
         targets = targets[args.skip :]
@@ -444,6 +464,18 @@ def main() -> None:
                         best = (share, (path, number))
                 if best[0] >= 0.75 and best[1] is not None:
                     hit = best[1]
+        if hit is None:
+            # Last try: the six longest words of the question. A page is taken
+            # only when it holds at least five of them and no other page does.
+            keys = sorted({w for w in stem.split() if len(w) >= 5}, key=len, reverse=True)[:6]
+            if len(keys) >= 4:
+                scores = []
+                for path, number, text in index:
+                    page_words = set(text.split())
+                    scores.append((sum(1 for w in keys if w in page_words), (path, number)))
+                scores.sort(key=lambda s: -s[0])
+                if scores and scores[0][0] >= len(keys) - 1 and scores[1][0] < scores[0][0]:
+                    hit = scores[0][1]
         if hit is None:
             missing += 1
             continue
