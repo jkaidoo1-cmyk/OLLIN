@@ -394,18 +394,34 @@ export interface SavedQuiz {
   saved_at: string;
 }
 
+/**
+ * The parsed list is kept until the stored string changes.
+ *
+ * The admin screens ask for this list once per quiz and per course while they
+ * render. Parsing a list of ~800 links that many times froze the page, so the
+ * same string is now parsed once.
+ */
+let savedQuizzesRaw: string | null = null;
+let savedQuizzesValue: SavedQuiz[] = [];
+
 export function getSavedQuizzes(): SavedQuiz[] {
   if (typeof window === "undefined") return [];
   try {
     const stored = localStorage.getItem(LOCAL_SAVED_QUIZZES_KEY);
-    return stored ? JSON.parse(stored) : [];
+    if (stored === savedQuizzesRaw) return savedQuizzesValue;
+    savedQuizzesRaw = stored;
+    savedQuizzesValue = stored ? JSON.parse(stored) : [];
+    return savedQuizzesValue;
   } catch {
     return [];
   }
 }
 
 function writeSavedQuizzesLocal(saved: SavedQuiz[]) {
-  localStorage.setItem(LOCAL_SAVED_QUIZZES_KEY, JSON.stringify(saved));
+  const raw = JSON.stringify(saved);
+  localStorage.setItem(LOCAL_SAVED_QUIZZES_KEY, raw);
+  savedQuizzesRaw = raw;
+  savedQuizzesValue = saved;
 }
 
 /** Sync the local saved-quiz cache from the server file (single source of truth). */

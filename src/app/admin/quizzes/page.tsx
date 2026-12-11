@@ -1,13 +1,14 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   getLocalQuestions,
   saveQuizToCourse,
   removeSavedQuiz,
-  isQuizSavedToCourse,
   syncSavedQuizzesFromServer,
   getLocalQuizzes,
+  getSavedQuizzes,
+  type SavedQuiz,
 } from "@/lib/local";
 import { ChevronDown, ChevronUp, BookOpen, Clock, Save, Check, Trash2, Pencil, RefreshCw, Plus } from "lucide-react";
 import { useConfirm, useToast } from "@/components/ui/toast";
@@ -24,6 +25,20 @@ export default function AdminQuizzesPage() {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [courses, setCourses] = useState<any[]>([]);
   const [questionsMap, setQuestionsMap] = useState<Record<string, any[]>>({});
+  // The quiz ↔ course links, read once per change. Asking the store inside the
+  // row render meant one read per quiz per course, which locked the page.
+  const [savedLinks, setSavedLinks] = useState<SavedQuiz[]>([]);
+  const savedCountByQuiz = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const link of savedLinks) {
+      counts.set(link.quiz_id, (counts.get(link.quiz_id) || 0) + 1);
+    }
+    return counts;
+  }, [savedLinks]);
+  const savedPairs = useMemo(
+    () => new Set(savedLinks.map((link) => `${link.quiz_id}|${link.course_id}`)),
+    [savedLinks]
+  );
   const [error, setError] = useState("");
   // Which row's "+" course picker is open.
   const [pickerId, setPickerId] = useState<string | null>(null);
@@ -58,6 +73,7 @@ export default function AdminQuizzesPage() {
     setError("");
     try {
       await syncSavedQuizzesFromServer();
+      setSavedLinks([...getSavedQuizzes()]);
 
       // Only the difference: the rows this tab already holds go up as `known`,
       // so an unchanged list costs one small request instead of every quiz.
@@ -132,12 +148,14 @@ export default function AdminQuizzesPage() {
   const handleSaveToCourse = async (quizId: string, courseId: string) => {
     await saveQuizToCourse(quizId, courseId);
     await syncSavedQuizzesFromServer();
+    setSavedLinks([...getSavedQuizzes()]);
     setQuizzes([...quizzes]);
   };
 
   const handleRemoveFromCourse = async (quizId: string, courseId: string) => {
     await removeSavedQuiz(quizId, courseId);
     await syncSavedQuizzesFromServer();
+    setSavedLinks([...getSavedQuizzes()]);
     setQuizzes([...quizzes]);
   };
 
@@ -180,6 +198,7 @@ export default function AdminQuizzesPage() {
       const { getSavedQuizzes } = await import("@/lib/local");
       const saved = getSavedQuizzes().filter((s) => s.quiz_id !== quiz.id);
       localStorage.setItem("ollin_local_saved_quizzes", JSON.stringify(saved));
+      setSavedLinks([...saved]);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to delete quiz");
     }
@@ -246,7 +265,7 @@ export default function AdminQuizzesPage() {
                       )}
                       {/* Whether students can find it under Test quizzes. */}
                       {(() => {
-                        const inTest = courses.filter((c: any) => isQuizSavedToCourse(quiz.id, c.id)).length;
+                        const inTest = savedCountByQuiz.get(quiz.id) || 0;
                         return (
                           <span
                             className={
@@ -317,7 +336,7 @@ export default function AdminQuizzesPage() {
                     )}
                     <div className="flex flex-wrap gap-2">
                       {courses.map((course: any) => {
-                        const saved = isQuizSavedToCourse(quiz.id, course.id);
+                        const saved = savedPairs.has(`${quiz.id}|${course.id}`);
                         return saved ? (
                           <button
                             key={course.id}
