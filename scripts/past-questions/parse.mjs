@@ -138,6 +138,9 @@ export function parseMcqs(rawText, options = {}) {
       if (current.explaining) continue;
       // Exam headers and course information are page chrome, not answer text.
       if (PAGE_CHROME_RE.test(line)) continue;
+      // Moodle quiz exports prepend status text before some questions.
+      if (/^(?:\d{1,3}\s+)?(?:Question\s+\d+\s+)?(?:Incorrect|Correct)\b.*\bMark\b/i.test(line)) continue;
+      if (/^The\s+correct\s+answer\s+is\b/i.test(line)) continue;
       const last = current.optionLines[current.optionLines.length - 1];
       last.text = `${last.text} ${line}`.trim();
     } else {
