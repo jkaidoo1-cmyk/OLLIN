@@ -186,6 +186,23 @@ def figure_labels(page: pymupdf.Page):
     return labels
 
 
+def previous_text_end(page: pymupdf.Page, y: float, limit: float = 200.0) -> float:
+    """Where the printed text ends just above y.
+
+    A page can be scanned or have no layer, and then there is no text at all.
+    A picture at the top of the page is still the figure, so a page without
+    text is not left as the whole page.
+    """
+    if not page.get_text().strip():
+        return y - limit
+    try:
+        words = page.get_text("words")
+    except Exception:
+        return y - limit
+    above = [w[3] for w in words if w[1] >= y - limit and w[3] < y]
+    return max(above) if above else y - limit
+
+
 def picture_parts(page: pymupdf.Page):
     """Every drawn or pictured part on the page, as rectangles."""
     parts = []
@@ -203,65 +220,6 @@ def picture_parts(page: pymupdf.Page):
         if rect.height > 12 and rect.width > 12:
             parts.append(rect)
     return parts
-
-
-def crop_by_label(page: pymupdf.Page, stem: str, blocks) -> pymupdf.Rect | None:
-    """The drawing that sits over the figure label the question names."""
-    ref = figure_ref(stem)
-    if not ref:
-        return None
-    number, letter = ref
-    parts = picture_parts(page)
-    candidates = [lab for lab in figure_labels(page) if lab["number"] == number]
-    if letter:
-        with_letter = [lab for lab in candidates if lab["letter"] == letter]
-        if with_letter:
-            candidates = with_letter
-    if not candidates:
-        return None
-
-    stem_block = anchor_block(blocks, stem)
-    stem_top = stem_block[1] if stem_block else 0.0
-
-    # The nearest label below the question, else the nearest above it.
-    below = [lab for lab in candidates if lab["top"] >= stem_top - 2]
-    below.sort(key=lambda lab: lab["top"])
-    above = [lab for lab in candidates if lab["top"] < stem_top - 2]
-    above.sort(key=lambda lab: -lab["top"])
-    ordered = below + above
-
-    for label in ordered:
-        # The drawing sits between the last printed words above the caption and
-        # the caption itself. Cutting there leaves out the question text and
-        # takes the whole drawing, however it is drawn.
-        above = [block[3] for block in blocks if block[3] < label["top"] - 2]
-        text_end = max(above) if above else 0.0
-        top = max(text_end + 4, label["top"] - 320)
-        bottom = label["bottom"] + 6
-        if bottom - top < 40:
-            continue
-        band = pymupdf.Rect(page.rect.x0, top, page.rect.x1, bottom)
-        inside = [rect for rect in parts if rect.intersects(band) and rect.height > 5]
-        if not inside:
-            continue
-        if band.height > page.rect.height * 0.7:
-            continue
-        # Question words above the drawing are dropped, so the picture shows
-        # the figure and not the text next to it.
-        band = pymupdf.Rect(band.x0, max(band.y0, min(rect.y0 for rect in inside) - 8), band.x1, band.y1)
-        # Two figures side by side share one caption line, so the width is
-        # narrowed to the drawing that sits under this label.
-        under = [rect for rect in inside if rect.x0 - 40 <= label["x"] <= rect.x1 + 40]
-        if under:
-            wide = under[0]
-            for rect in under[1:]:
-                wide |= rect
-            band = pymupdf.Rect(
-                max(page.rect.x0, wide.x0 - PAD), band.y0,
-                min(page.rect.x1, wide.x1 + PAD), band.y1,
-            )
-        return band
-    return None
 
 
 def crop_by_picture(page: pymupdf.Page) -> pymupdf.Rect | None:
@@ -332,21 +290,40 @@ def crop_by_nearby(page: pymupdf.Page, stem: str, blocks) -> pymupdf.Rect | None
     Most papers print the figure just below the question, or just above it
     when the words say so. Only a drawing within about a third of the page is
     taken, so a figure that belongs to a far question is not pulled in.
+
+    When nothing sits close, the picture at the top of the page is still the
+    figure: it is the only one left for that page, and a figure usually opens
+    its question rather than trailing it.
     """
     stem_block = anchor_block(blocks, stem)
-    if stem_block is None:
-        return None
-
     parts = picture_parts(page)
-    window = 430.0
-    if re.search(r"\babove\b", stem, re.I):
-        found = [r for r in parts if stem_block[1] - window <= r.y1 <= stem_block[1] + 2]
-        found.sort(key=lambda r: -r.y1)
+    if stem_block is not None:
+        window = 430.0
+        if re.search(r"\babove\b", stem, re.I):
+            found = [r for r in parts if stem_block[1] - window <= r.y1 <= stem_block[1] + 2]
+            found.sort(key=lambda r: -r.y1)
+        else:
+            found = [r for r in parts if stem_block[3] - 2 <= r.y0 <= stem_block[3] + window]
+            found.sort(key=lambda r: r.y0)
     else:
-        found = [r for r in parts if stem_block[3] - 2 <= r.y0 <= stem_block[3] + window]
-        found.sort(key=lambda r: r.y0)
+        found = []
+
+    if not found and parts:
+        found = sorted(parts, key=lambda r: r.y0)[:1]
     if not found:
         return None
+
+    group = found[0]
+    for rect in found[1:]:
+        if rect.y0 > group.y1 + 30 or rect.y1 < group.y0 - 30:
+            break
+        group |= rect
+    cut = pymupdf.Rect(group.x0 - PAD, group.y0 - PAD, group.x1 + PAD, group.y1 + PAD) & page.rect
+    if cut.width < 90 or cut.height < 55:
+        return None
+    if cut.height > page.rect.height * 0.7:
+        return None
+    return cut
 
     group = found[0]
     for rect in found[1:]:
@@ -367,7 +344,7 @@ REASONS: dict[str, int] = {}
 def find_crop(page: pymupdf.Page, stem: str) -> pymupdf.Rect | None:
     """The cut for one question, and a count of why the page was kept."""
     blocks = page.get_text("blocks")
-    cut = crop_by_label(page, stem, blocks)
+    cut = crop_by_picture(page)
     if cut:
         return cut
     if figure_ref(stem):
@@ -385,10 +362,9 @@ def find_crop(page: pymupdf.Page, stem: str) -> pymupdf.Rect | None:
     cut = crop_by_area(page, stem, blocks)
     if cut:
         return cut
-    if not picture_parts(page):
-        REASONS["page has no picture to cut"] = REASONS.get("page has no picture to cut", 0) + 1
-    else:
-        REASONS["question area rejected"] = REASONS.get("question area rejected", 0) + 1
+    # Last word: the whole page. It is still better than no picture at all,
+    # and the screen shows the picture big so a reader can zoom in.
+    REASONS["question area rejected"] = REASONS.get("question area rejected", 0) + 1
     return None
 
 
@@ -397,6 +373,7 @@ def main() -> None:
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--redo", action="store_true", help="rebuild pictures that already exist")
     parser.add_argument("--preview", type=int, default=0, help="render N cuts into a temp folder")
+    parser.add_argument("--whole", action="store_true", help="keep the whole page when no cut is found")
     parser.add_argument("--skip", type=int, default=0, help="start previews this far into the list")
     parser.add_argument("--limit", type=int, default=0)
     args = parser.parse_args()
@@ -480,6 +457,21 @@ def main() -> None:
                 if scores and scores[0][0] >= len(keys) - 1 and scores[1][0] < scores[0][0]:
                     hit = scores[0][1]
         if hit is None:
+            # The wording can differ from the paper. The question is still
+            # found by the longest few words it shares with a page that holds
+            # only one candidate, so it is not left without a picture.
+            keys = [w for w in stem.split() if len(w) >= 4]
+            ranked = []
+            for path, number, text in index:
+                page_words = set(text.split())
+                ranked.append((sum(1 for w in keys if w in page_words), (path, number)))
+            ranked.sort(key=lambda r: -r[0])
+            best_count = ranked[0][0] if ranked else 0
+            if len(ranked) > 1 and best_count >= len(keys) - 2:
+                second = ranked[1][0]
+                if second < best_count and best_count >= 4:
+                    hit = ranked[0][1]
+        if hit is None:
             missing += 1
             continue
 
@@ -496,12 +488,14 @@ def main() -> None:
             try:
                 page = doc[number]
                 clip = find_crop(page, stem)
+                if clip is None and args.whole:
+                    clip = page.rect
                 if clip is None:
                     whole_page += 1
                     zoom = min(MAX_WIDTH / page.rect.width, 2.0)
                     pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom))
                 else:
-                    labelled = crop_by_label(page, stem, page.get_text("blocks")) is not None
+                    labelled = find_crop(page, stem) is not None
                     if labelled:
                         cut_to_drawing += 1
                     else:

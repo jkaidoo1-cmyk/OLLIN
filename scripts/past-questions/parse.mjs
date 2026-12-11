@@ -8,7 +8,7 @@
  * answer cannot be graded.
  */
 
-// "1.", "Q2)", and also "Question 3" / "QUE 4" with no punctuation, which is the
+// "1.", "Q2)" and also "Question 3" / "QUE 4" with no punctuation, which is the
 // heading style of the exam-bank PDFs (and of most written papers).
 const QUESTION_RE = /^(?:(?:Q(?:uestion)?|QUE)\s*\.?\s*(\d{1,3})|(\d{1,3})\s*[.):])\s*(?=\S)/i;
 // Page chrome of an exam-bank dump carries no question text.
@@ -21,6 +21,8 @@ const PAGE_NOISE_RE =
   /^(?:page\s*)?\d{1,3}(?:\s*(?:\/|of)\s*\d{1,3})?$|^\d{1,3}\s*\/\s*\d{1,3}$/i;
 const SECTION_BREAK_RE = /^(?:section|part)\s+[a-z0-9]+\b/i;
 const ANSWER_KEY_RE = /^\(?(\d{1,3})\)?[\s\-–—.:]*\(?([a-hA-H])\)?$/;
+const PAGE_CHROME_RE =
+  /\b(?:UNIVERSITY\s+OF\s+MINES(?:\s+AND\s+TECHNOLOGY)?|UMaT|Applied\s+Electricity\s+Chapter|COURSE\s+(?:NO|NAME)|FIRST\s+SEMESTER\s+EXAMINATION|SECOND\s+SEMESTER\s+EXAMINATION|INDEX\s+NUMBER)\b/i;
 
 function cleanLine(line) {
   return line
@@ -134,6 +136,8 @@ export function parseMcqs(rawText, options = {}) {
         continue;
       }
       if (current.explaining) continue;
+      // Exam headers and course information are page chrome, not answer text.
+      if (PAGE_CHROME_RE.test(line)) continue;
       const last = current.optionLines[current.optionLines.length - 1];
       last.text = `${last.text} ${line}`.trim();
     } else {
@@ -158,7 +162,7 @@ export function parseMcqs(rawText, options = {}) {
     // Deduplicate options by label, keeping the fullest version of each.
     const byLabel = new Map();
     for (const opt of block.optionLines) {
-      const text = cleanText(opt.text).replace(/^\s*[-–—]\s*/, "");
+      const text = cleanChoiceText(opt.text).replace(/^\s*[-–—]\s*/, "");
       if (!text) continue;
       const existing = byLabel.get(opt.label);
       if (!existing || text.length > existing.length) {
