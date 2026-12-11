@@ -30,7 +30,9 @@ export function QuestionFigure({ figure }: { figure?: FigureData | null }) {
           {fig.title}
         </figcaption>
       )}
-      {fig.kind === "diagram" ? (
+      {fig.kind === "image" ? (
+        <ImageFigure fig={fig} />
+      ) : fig.kind === "diagram" ? (
         <Diagram fig={fig} />
       ) : fig.kind === "table" ? (
         <Table fig={fig} />
@@ -44,7 +46,7 @@ export function QuestionFigure({ figure }: { figure?: FigureData | null }) {
       {/* The numbers stay reachable without reading the picture: screen readers
           and anyone on a tiny screen get the data, not just a shape. A table is
           already its own data view, so it needs no disclosure. */}
-      {fig.kind !== "table" && fig.kind !== "diagram" && (
+      {fig.kind !== "table" && fig.kind !== "diagram" && fig.kind !== "image" && (
       <details className="mt-2">
         <summary className="text-[10px] text-[#888] cursor-pointer select-none">Show data</summary>
         <table className="w-full mt-1 text-[10px] text-[#555]">
@@ -66,6 +68,21 @@ export function QuestionFigure({ figure }: { figure?: FigureData | null }) {
       )}
       {fig.caption && <p className="text-[10px] text-[#888] mt-1">{fig.caption}</p>}
     </figure>
+  );
+}
+
+/** A picture from the paper itself: the page its diagram is printed on. */
+function ImageFigure({ fig }: { fig: FigureData }) {
+  if (!fig.src) return null;
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={fig.src}
+      alt={fig.caption || "Picture from the exam paper"}
+      className="w-full h-auto rounded border border-[#eee] bg-white"
+      loading="lazy"
+      decoding="async"
+    />
   );
 }
 

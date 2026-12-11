@@ -28,7 +28,13 @@ export interface QuestionFigure {
    * `diagram` is a block/flow drawing (signal chains, control loops, process
    * flows) built from boxes and arrows — never a generated picture.
    */
-  kind: "bar" | "line" | "pie" | "table" | "diagram";
+  kind: "bar" | "line" | "pie" | "table" | "diagram" | "image";
+  /**
+   * `image`: a picture lifted from the paper itself (a diagram, a circuit, a
+   * sketch). A past paper's drawing cannot be re-drawn from numbers, so the
+   * page it is printed on is stored and shown instead.
+   */
+  src?: string;
   title?: string;
   x_label?: string;
   y_label?: string;
@@ -61,6 +67,20 @@ export function normalizeFigure(raw: unknown): QuestionFigure | null {
   const input = raw as Record<string, unknown>;
 
   const kind = String(input.kind ?? "").toLowerCase();
+  if (kind === "image") {
+    const src = typeof input.src === "string" ? input.src.trim() : "";
+    // Same-origin paths and https only: a stray value must not load a script
+    // or a local file into the quiz page.
+    if (!/^(\/(?!\/)|https:\/\/)/.test(src)) return null;
+    return {
+      kind: "image",
+      src,
+      title: text(input.title, MAX_TITLE) || undefined,
+      labels: [],
+      values: [],
+      caption: text(input.caption, MAX_TITLE) || undefined,
+    };
+  }
   if (kind === "diagram") {
     const rawNodes = Array.isArray(input.nodes) ? input.nodes : [];
     const nodes: DiagramNode[] = [];

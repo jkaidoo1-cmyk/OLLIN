@@ -331,6 +331,22 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
+  // Past-paper pictures: network-first, then the stored copy, so a question
+  // that needs its diagram still opens offline.
+  if (url.pathname.startsWith("/papers/")) {
+    event.respondWith(
+      fetch(request)
+        .then((res) => {
+          if (res.ok) put(request, res.clone());
+          return res;
+        })
+        .catch(() =>
+          caches.match(request, { ignoreVary: true }).then((hit) => hit || Response.error())
+        )
+    );
+    return;
+  }
+
   // Pages: network-first, then the copy stored when it last loaded, then the
   // offline page. Never a blank screen.
   if (request.mode === "navigate") {
