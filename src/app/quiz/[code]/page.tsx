@@ -867,8 +867,10 @@ export default function QuizPage() {
           </div>
         </header>
         <div className="flex-1 flex items-center justify-center px-4 py-8">
-          <div className="w-full max-w-md">
-            <div className="app-card p-5">
+          <div className="w-full max-w-md md:max-w-3xl">
+            <div className="app-card p-5 md:p-8">
+              <div className="md:grid md:grid-cols-[1.05fr_0.95fr] md:gap-8 md:items-center">
+              <div>
               <h1 className="text-xl font-extrabold text-[var(--ink)] mb-0.5">{quiz!.title}</h1>
 
               <div className="bg-[var(--surface-2)] rounded-2xl p-4 my-4 text-sm space-y-2">
@@ -911,6 +913,8 @@ export default function QuizPage() {
                 </div>
               )}
 
+              </div>
+              <div>
               {!isPractice && (
                 <div className="mb-4">
                   {currentUser ? (
@@ -951,6 +955,8 @@ export default function QuizPage() {
               >
                 Start quiz
               </button>
+              </div>
+              </div>
             </div>
           </div>
         </div>
@@ -970,8 +976,9 @@ export default function QuizPage() {
           </div>
         </header>
         <main className="flex-1 px-4 py-6">
-          <div className="max-w-md mx-auto">
-            <div className="app-card p-6 mb-5 text-center">
+          <div className="max-w-md mx-auto md:max-w-4xl">
+            <div className="md:grid md:grid-cols-[320px_1fr] md:gap-6 md:items-start">
+            <div className="app-card p-6 mb-5 md:mb-0 text-center md:sticky md:top-24">
               <div className={`w-20 h-20 rounded-full mx-auto mb-3 flex items-center justify-center text-2xl font-bold ${
                 results.score >= quiz!.passing_score
                   ? "bg-green-50 text-green-700 border-2 border-green-200"
@@ -1005,6 +1012,7 @@ export default function QuizPage() {
               )}
             </div>
 
+            <div>
             <h3 className="text-sm font-bold text-[var(--ink)] mb-3">Review answers</h3>
             <div className="space-y-3">
               {results.detailed.map((item, idx) => (
@@ -1148,6 +1156,8 @@ export default function QuizPage() {
 
             <div className="text-center mt-6">
               <Link href="/dashboard" className="btn-primary text-sm">Close</Link>
+            </div>
+            </div>
             </div>
           </div>
         </main>
