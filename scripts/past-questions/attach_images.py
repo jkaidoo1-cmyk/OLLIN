@@ -246,6 +246,9 @@ def crop_by_label(page: pymupdf.Page, stem: str, blocks) -> pymupdf.Rect | None:
             continue
         if band.height > page.rect.height * 0.7:
             continue
+        # Question words above the drawing are dropped, so the picture shows
+        # the figure and not the text next to it.
+        band = pymupdf.Rect(band.x0, max(band.y0, min(rect.y0 for rect in inside) - 8), band.x1, band.y1)
         # Two figures side by side share one caption line, so the width is
         # narrowed to the drawing that sits under this label.
         under = [rect for rect in inside if rect.x0 - 40 <= label["x"] <= rect.x1 + 40]
@@ -313,11 +316,11 @@ def crop_by_area(page: pymupdf.Page, stem: str, blocks) -> pymupdf.Rect | None:
     band = pymupdf.Rect(page.rect.x0, top, page.rect.x1, bottom)
     if band.height < 120 or band.height > page.rect.height * 0.85:
         return None
-    has_picture = any(
-        rect.intersects(band) and rect.height > 5 for rect in picture_parts(page)
-    )
-    if not has_picture:
+    inside = [rect for rect in picture_parts(page) if rect.intersects(band) and rect.height > 5]
+    if not inside:
         return None
+    # Drop question words that sit above the drawing.
+    top = max(top, min(rect.y0 for rect in inside) - 8)
     return pymupdf.Rect(
         page.rect.x0, max(page.rect.y0, top - 6), page.rect.x1, min(page.rect.y1, bottom - 4)
     )
