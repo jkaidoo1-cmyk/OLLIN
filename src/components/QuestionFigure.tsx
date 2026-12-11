@@ -71,18 +71,32 @@ export function QuestionFigure({ figure }: { figure?: FigureData | null }) {
   );
 }
 
-/** A picture from the paper itself: the page its diagram is printed on. */
+/**
+ * A picture from the paper itself: the page its diagram is printed on.
+ *
+ * The page is kept whole, because a cut picture was wrong too often. It is
+ * shown at a browsing size and opens on its own for a closer look, so a page
+ * full of other questions does not push the answer box off the screen.
+ */
 function ImageFigure({ fig }: { fig: FigureData }) {
   if (!fig.src) return null;
   return (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img
-      src={fig.src}
-      alt={fig.caption || "Picture from the exam paper"}
-      className="w-full h-auto rounded border border-[#eee] bg-white"
-      loading="lazy"
-      decoding="async"
-    />
+    <a
+      href={fig.src}
+      target="_blank"
+      rel="noreferrer"
+      className="block"
+      title="Open the full page"
+    >
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={fig.src}
+        alt={fig.caption || "Picture from the exam paper"}
+        className="w-full h-auto max-h-[65vh] object-contain object-top rounded border border-[#eee] bg-white"
+        loading="lazy"
+        decoding="async"
+      />
+    </a>
   );
 }
 

@@ -34,10 +34,6 @@ NEEDS_PICTURE = re.compile(
     r"the sketch|the circuit|drawing below|in the figure|from the graph)\b",
     re.I,
 )
-# A line that starts the next question, so the crop stops before it. Option
-# lines ("A.", "(a)") are not question starts: they sit inside the question the
-# crop belongs to.
-QUESTION_START = re.compile(r"^\s*(\d{1,2}\s*[.)]|Q\s*\d|Question\s+\d|SECTION\b)", re.I)
 MAX_WIDTH = 900
 MATCH_PREFIX = 55
 PAD = 8  # points of margin around the cut picture
@@ -79,76 +75,14 @@ def page_texts(path: Path):
     return pages
 
 
-def picture_rect(page: pymupdf.Page, stem: str) -> pymupdf.Rect | None:
-    """The part of the page that holds one question and its picture.
-
-    The cut runs from the question's first line to the line that starts the
-    next question, so the other questions printed on the page are left out.
-    A question that points at a figure above it starts at the previous
-    question's last line instead.
-    """
-    blocks = page.get_text("blocks")
-    stem_block = next((b for b in blocks if stem in norm(b[4])), None)
-    if stem_block is None:
-        # A question the AI reworded shares no exact run with the paper, so the
-        # block that carries most of its words is the block it was read from.
-        words = [w for w in stem.split() if len(w) > 3]
-        if len(words) >= 4:
-            best = (0.0, None)
-            for block in blocks:
-                block_words = set(norm(block[4]).split())
-                share = sum(1 for w in words if w in block_words) / len(words)
-                if share > best[0]:
-                    best = (share, block)
-            if best[0] >= 0.6:
-                stem_block = best[1]
-    if stem_block is None:
-        return None
-
-    top = stem_block[1]
-    if re.search(r"above", stem, re.I):
-        previous_end = 0.0
-        for block in blocks:
-            if block[3] < top - 2 and QUESTION_START.match(block[4] or ""):
-                previous_end = max(previous_end, block[3])
-        if top - previous_end > 30:
-            top = previous_end
-
-    bottom = page.rect.height
-    for block in blocks:
-        if block[1] <= stem_block[3] + 2:
-            continue
-        if QUESTION_START.match(block[4] or ""):
-            bottom = block[1]
-            break
-
-    # Stop just under the last drawn or pictured thing, so the footer, the page
-    # number and the empty space below the figure are not carried along.
-    band = pymupdf.Rect(page.rect.x0, top, page.rect.x1, bottom)
-    picture_bottoms = [
-        d["rect"].y1
-        for d in page.get_drawings()
-        if d.get("rect") and d["rect"].intersects(band) and d["rect"].height > 4
-    ]
-    picture_bottoms += [
-        pymupdf.Rect(info["bbox"]).y1
-        for info in page.get_image_info()
-        if pymupdf.Rect(info["bbox"]).intersects(band)
-    ]
-    if picture_bottoms:
-        trimmed = min(bottom, max(picture_bottoms) + 45)
-        if trimmed - top >= 60:
-            bottom = trimmed
-
-    height = bottom - top
-    if height < 60:
-        return None
-    # A cut that is nearly the whole page saves nothing.
-    if height > page.rect.height * 0.85:
-        return None
-    return pymupdf.Rect(
-        page.rect.x0, max(page.rect.y0, top - 6), page.rect.x1, min(page.rect.y1, bottom - 4)
-    )
+# The page is stored whole on purpose.
+#
+# A cut was tried three ways (the question's own area, the drawing nearest the
+# question, the drawing above its "Fig. 3" label). Each one failed on real
+# papers: a figure beside its question was left out, a shared "Fig. 1  Fig. 2"
+# line pulled both drawings in, and a label that pointed at the previous figure
+# cut the wrong one. A student who cannot see the right drawing cannot answer,
+# so the whole page is kept. A tight picture needs a human mark or the AI.
 
 
 def main() -> None:
@@ -180,8 +114,6 @@ def main() -> None:
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     attached = 0
-    cropped = 0
-    whole_page = 0
     missing = 0
     used_files = set()
 
@@ -226,15 +158,8 @@ def main() -> None:
             doc = pymupdf.open(path)
             try:
                 page = doc[number]
-                clip = picture_rect(page, stem)
-                if clip is not None:
-                    cropped += 1
-                    zoom = min(MAX_WIDTH / clip.width, 4.0)
-                    pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), clip=clip)
-                else:
-                    whole_page += 1
-                    zoom = min(MAX_WIDTH / page.rect.width, 2.0)
-                    pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom))
+                zoom = min(MAX_WIDTH / page.rect.width, 2.0)
+                pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom))
                 try:
                     target.write_bytes(pix.tobytes("jpeg"))
                 except Exception:
@@ -253,10 +178,7 @@ def main() -> None:
         }
         attached += 1
 
-    print(
-        f"attached: {attached} | cut to the picture: {cropped} | whole page: {whole_page} | "
-        f"no page found: {missing}"
-    )
+    print(f"attached: {attached} | no page found: {missing}")
     if args.dry_run:
         print("dry run: nothing written")
         return
