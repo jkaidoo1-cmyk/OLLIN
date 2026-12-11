@@ -34,6 +34,7 @@ const HEADER_END = /(?:Index Number\s*:?\s*_{2,}|TIME\s*:\s*[0-9.]+\s*HOURS?|Pag
 
 const JUNK_TAIL = [
   /\s*discuss\s+Answer\b[\s\S]*$/i,
+  /\s*Answer\s*[»>][\s\S]*$/i,
   /\s*[1-9]\s*[1-9]\s*Related\s+Topics[\s\S]*$/i,
   /\s*(?:Download more sets(?: at McqMate\.com)?|McqMate\.com)[\s\S]*$/i,
   /\s*Privacy & Cookies Policy[\s\S]*$/i,
@@ -49,6 +50,7 @@ const OPTION_TAIL = [
   /\s*View Answer[\s\S]*$/i,
   /\s*Answer and Explanation[\s\S]*$/i,
   /\s*EXAMINERS?\s*:?[\s\S]*$/i,
+  /\s*(?:Figure|Fig\.)\s*\d+\s*:[\s\S]*$/i,
   /\s*ANSWER\s*:[\s\S]*$/i,
   /\s*\d{1,2}\/\d{1,2}\/\d{4}\b[\s\S]*$/i,
   /\s+[A-Z][A-Za-z' ]{0,60}(?:Questions? (?:and|&) Answers?|Multiple Choice Que)[\s\S]*$/,
@@ -84,6 +86,14 @@ export function stripSourceJunk(text, isOption = false) {
   for (const rx of JUNK_TAIL) out = out.replace(rx, "");
   if (isOption) {
     for (const rx of OPTION_TAIL) out = out.replace(rx, "");
+    // A sentence after the choice ("74151. MUX integrated circuit in TTL is…")
+    // is the pasted answer, not part of the option.
+    const sentence = out.search(/\.\s+[A-Z][a-z]/);
+    if (out.length > 60 && sentence > 20) {
+      out = out.slice(0, sentence + 1);
+      // Drop a letter marker left dangling by the cut ("… aeeds. b.").
+      out = out.replace(/\s+[a-dA-D][.)]\s*$/, "");
+    }
     // Page banners cut short by the OCR: "none of the above. Machine Design
     // Qu Answers Magnatic Circui". Cut back to the last sentence end.
     const banner = out.search(/(?:Questions? (?:and|&) Answers?|Online Quiz|TOP \d+|Multiple Choice Questions|MCQ)\b/i);
@@ -163,6 +173,22 @@ export function fixRow(q) {
   if (text && text !== row.question_text) {
     row.question_text = text;
     changed = true;
+  }
+
+  // Some rows keep the letter inside the option text ("A) Financial Risk"),
+  // which the page then shows twice. Strip it when the letters line up.
+  if (Array.isArray(row.options) && row.options.length >= 2) {
+    const prefixed = row.options.map((o, i) => {
+      const m = String(o).match(/^\s*\(?([A-Da-d])\)?\s*[.)\-:y]\s+/);
+      return m && m[1].toUpperCase() === "ABCD"[i] ? m[0].length : 0;
+    });
+    if (prefixed.every((n) => n > 0)) {
+      row.options = row.options.map((o, i) => String(o).slice(prefixed[i]).trim());
+      if (row.answer_key !== undefined && Number.isInteger(Number(row.correct_answer))) {
+        row.answer_key = row.options[Number(row.correct_answer)] ?? row.answer_key;
+      }
+      changed = true;
+    }
   }
 
   if (Array.isArray(row.options)) {
