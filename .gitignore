@@ -56,3 +56,4 @@ supabase/.temp/
 .ollin-past-questions.log
 .ollin-*.log
 .ollin-*.txt
+__pycache__/
