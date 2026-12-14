@@ -22,7 +22,7 @@
 
 // Bumped whenever the cached page/API shapes change — the activate handler
 // deletes every other cache, so a stale shell can't outlive a deployment.
-const CACHE = "ollin-v10";
+const CACHE = "ollin-v11";
 
 const OFFLINE_URL = "/offline.html";
 
@@ -59,6 +59,66 @@ function put(request, response) {
     .catch(() => {});
 }
 
+/** Every build file a page's HTML points at: scripts and styles. */
+function pageAssets(html) {
+  return Array.from(new Set(html.match(/\/_next\/static\/[^"'\s>\\&]+/g) || [])).slice(0, 120);
+}
+
+/**
+ * Store the build files a page needs, so its cached HTML can render offline.
+ *
+ * A page whose scripts are missing renders as a white screen: React never
+ * starts, so nothing paints. The deploy that served the HTML may be gone by
+ * the time the page is opened offline, so the files are fetched now, while the
+ * page is still online.
+ */
+async function keepPageAssets(html) {
+  const files = pageAssets(html);
+  if (!files.length) return;
+  const cache = await caches.open(CACHE);
+  await Promise.all(
+    files.map(async (file) => {
+      try {
+        const url = new URL(file, self.location.origin).href;
+        if (await caches.match(url, { ignoreVary: true })) return;
+        const res = await fetch(url);
+        if (res.ok) await cache.put(new Request(url), res.clone());
+      } catch {
+        /* one missing file must not stop the rest */
+      }
+    })
+  );
+}
+
+/** Does the device still hold every build file this page's HTML asks for? */
+async function pageIsWhole(html) {
+  const files = pageAssets(html);
+  for (const file of files) {
+    const url = new URL(file, self.location.origin).href;
+    if (!(await caches.match(url, { ignoreVary: true }))) return false;
+  }
+  return true;
+}
+
+/**
+ * The page to show with no connection: its stored copy when every file it
+ * needs is here, the offline notice otherwise. Never a half page.
+ */
+async function offlineAnswer(request) {
+  const hit = await caches.match(request, { ignoreVary: true });
+  if (hit) {
+    try {
+      if (await pageIsWhole(await hit.clone().text())) return hit;
+    } catch {
+      /* unreadable copy: fall through to the notice */
+    }
+  }
+  return (
+    (await caches.match(OFFLINE_URL)) ||
+    new Response("Offline", { status: 503, headers: { "Content-Type": "text/plain" } })
+  );
+}
+
 /**
  * Is the stored copy recent enough that warming can skip it?
  * The server's Date header is the age reference; a copy without one counts as
@@ -84,14 +144,33 @@ function rscKey(url) {
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE).then((cache) =>
+    (async () => {
+      const cache = await caches.open(CACHE);
       // Individual adds: one missing file must not abort the whole install.
-      Promise.all(
+      await Promise.all(
         [OFFLINE_URL, "/icon-192.png", "/icon-512.png"].map((path) =>
           cache.add(path).catch(() => {})
         )
-      )
-    )
+      );
+      // The screen the installed app opens with, plus the build files it needs.
+      // Without them a first launch with no connection shows the offline notice
+      // (or, worse, a white page) instead of the app.
+      await Promise.all(
+        ["/dashboard", "/"].map(async (path) => {
+          try {
+            const href = new URL(path, self.location.origin).href;
+            const page = await fetch(href, { credentials: "same-origin" });
+            if (!page.ok) return;
+            if (!(page.headers.get("content-type") || "").includes("text/html")) return;
+            const html = await page.clone().text();
+            await cache.put(new Request(href), page.clone());
+            await keepPageAssets(html);
+          } catch {
+            /* offline install: the dashboard warm-up will do it later */
+          }
+        })
+      );
+    })()
   );
   self.skipWaiting();
 });
@@ -123,7 +202,9 @@ async function warmOfflinePages() {
           const page = await fetch(href, { credentials: "same-origin" });
           const type = page.headers.get("content-type") || "";
           if (page.ok && type.includes("text/html")) {
+            const html = await page.clone().text();
             await cache.put(new Request(href), page.clone());
+            await keepPageAssets(html);
           }
         }
       } catch {
@@ -217,21 +298,7 @@ async function warmQuizPage(code) {
         // styles the HTML points at are stored here as well.
         const html = await page.clone().text();
         await cache.put(new Request(url.href), page.clone());
-        const assets = new Set(
-          (html.match(/\/_next\/static\/[^"'\s>\\&]+/g) || []).slice(0, 80)
-        );
-        await Promise.all(
-          Array.from(assets).map(async (asset) => {
-            try {
-              const assetUrl = new URL(asset, self.location.origin).href;
-              if (await caches.match(assetUrl, { ignoreVary: true })) return;
-              const res = await fetch(assetUrl);
-              if (res.ok) await cache.put(new Request(assetUrl), res.clone());
-            } catch {
-              /* one missing asset must not stop the rest */
-            }
-          })
-        );
+        await keepPageAssets(html);
       }
     } catch {
       /* offline */
@@ -350,20 +417,19 @@ self.addEventListener("fetch", (event) => {
   // Pages: network-first, then the copy stored when it last loaded, then the
   // offline page. Never a blank screen.
   if (request.mode === "navigate") {
-    event.respondWith(
-      fetch(request)
-        .then((res) => {
-          if (res.ok) put(request, res.clone());
-          return res;
+    // The page goes to the screen at once; its files are stored in the
+    // background, so the next open works with no connection.
+    const network = fetch(request);
+    event.waitUntil(
+      network
+        .then(async (res) => {
+          if (!res.ok) return;
+          const html = await res.clone().text();
+          await put(request, res.clone());
+          await keepPageAssets(html);
         })
-        .catch(async () => {
-          const hit = await caches.match(request, { ignoreVary: true });
-          if (hit) return hit;
-          return (
-            (await caches.match(OFFLINE_URL)) ||
-            new Response("Offline", { status: 503, headers: { "Content-Type": "text/plain" } })
-          );
-        })
+        .catch(() => {})
     );
+    event.respondWith(network.catch(() => offlineAnswer(request)));
   }
 });
