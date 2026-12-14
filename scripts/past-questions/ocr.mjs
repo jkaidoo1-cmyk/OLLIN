@@ -22,6 +22,8 @@ import { loadKeys } from "./ai.mjs";
 const require = createRequire(import.meta.url);
 const CACHE_DIR = join(process.cwd(), ".cache", "ocrq");
 const GEMINI = "https://generativelanguage.googleapis.com/v1beta/models";
+// gemini-flash-latest is left out on purpose: it often stalls for a minute or
+// returns 503, and the three above answer in about a second.
 const MODELS = ["gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-3.5-flash"];
 const MAX_PAGES = Number(process.env.OLLIN_OCR_MAX_PAGES || 60);
 const MAX_WIDTH = 1500;
@@ -86,7 +88,7 @@ async function pageImages(pdfjs, page) {
   return out.slice(0, 2).map((o) => o.buf);
 }
 
-const PROMPT = `This image is one page of a university exam paper, past paper or quiz.
+export const PROMPT = `This image is one page of a university exam paper, past paper or quiz.
 Extract every question on the page and determine the correct answer for each one.
 
 Rules:
@@ -106,7 +108,7 @@ JSON only:
 subject is the course name printed on the page, copied as written; use "" when the page does not name it.`;
 
 /** Turn the model's item into the shape saveQuiz and resolvePending expect. */
-function toParsed(q, subject) {
+export function toParsed(q, subject) {
   const rawType = String(q.type || "multiple_choice");
   const text = String(q.question || "").replace(/\s+/g, " ").trim();
   if (text.length < 12) return null;
@@ -148,20 +150,120 @@ function toParsed(q, subject) {
   };
 }
 
-function parseQuestions(raw) {
+/**
+ * Keep the complete objects of a questions array that was cut short.
+ * A long page can hit the token limit and leave the JSON open.
+ */
+function repairQuestionsArray(text) {
+  const start = text.indexOf('[', text.indexOf('"questions"'));
+  if (start === -1) return null;
+  const items = [];
+  let depth = 0;
+  let objStart = -1;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < text.length; i++) {
+    const c = text[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (c === "\\") escaped = true;
+      else if (c === '"') inString = false;
+      continue;
+    }
+    if (c === '"') { inString = true; continue; }
+    if (c === '{') {
+      if (depth === 0) objStart = i;
+      depth++;
+    } else if (c === '}') {
+      depth--;
+      if (depth === 0 && objStart !== -1) {
+        items.push(text.slice(objStart, i + 1));
+        objStart = -1;
+      }
+    } else if (c === ']' && depth === 0) break;
+  }
+  if (!items.length) return null;
+  return { questions: JSON.parse(`[${items.join(",")}]`), subject: "" };
+}
+
+export function parseQuestions(raw) {
   let text = String(raw)
     .replace(/^```json\s*/i, "")
     .replace(/^```\s*/, "")
     .replace(/\s*```$/, "")
     .trim();
   const first = text.indexOf("{");
-  const last = text.lastIndexOf("}");
-  if (first !== -1 && last > first) text = text.slice(first, last + 1);
-  const parsed = JSON.parse(text);
-  return {
-    questions: Array.isArray(parsed.questions) ? parsed.questions : [],
-    subject: typeof parsed.subject === "string" ? parsed.subject.trim() : "",
-  };
+  if (first !== -1) text = text.slice(first);
+  try {
+    const last = text.lastIndexOf("}");
+    const body = last > 0 ? text.slice(0, last + 1) : text;
+    const parsed = JSON.parse(body);
+    return {
+      questions: Array.isArray(parsed.questions) ? parsed.questions : [],
+      subject: typeof parsed.subject === "string" ? parsed.subject.trim() : "",
+    };
+  } catch {
+    // The reply hit the token limit: keep the questions that did complete.
+    const fixed = repairQuestionsArray(text);
+    if (!fixed) throw new Error("unreadable reply");
+    const subject = /"subject"\s*:\s*"([^"]*)"/.exec(text);
+    return { questions: fixed.questions, subject: subject ? subject[1].trim() : "" };
+  }
+}
+
+/** Send plain text pages to the same prompt the image reader uses. */
+async function readTextPages(text, key, subject) {
+  const body = JSON.stringify({
+    contents: [
+      {
+        parts: [
+          {
+            text:
+              `${PROMPT}\n\nSubject: ${subject || "the course"}\n` +
+              "Below is the text layer of a few consecutive pages of the same paper. " +
+              "Return the questions of all the pages in one list, in page order. " +
+              "Ignore any text that is not a question (headers, answers to earlier questions, notes).",
+          },
+          { text },
+        ],
+      },
+    ],
+    generationConfig: { temperature: 0.1, maxOutputTokens: 8192 },
+  });
+
+  for (const model of MODELS) {
+    const controller = new AbortController();
+    // A text request that takes over a minute is not coming back.
+    const timer = setTimeout(() => controller.abort(), 60_000);
+    try {
+      const response = await fetch(`${GEMINI}/${model}:generateContent?key=${key}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body,
+        signal: controller.signal,
+      });
+      if (!response.ok) {
+        const detail = await response.text();
+        const error = new Error(`AI ${response.status}: ${detail.slice(0, 120)}`);
+        error.status = response.status;
+        throw error;
+      }
+      const data = await response.json();
+      const out = (data.candidates?.[0]?.content?.parts || [])
+        .map((p) => p.text || "")
+        .join("")
+        .trim();
+      if (!out) throw new Error("empty answer");
+      return parseQuestions(out);
+    } catch (error) {
+      const status = Number(error.status);
+      if (status === 400 || status === 401 || status === 403) throw error;
+      continue; // 429 / 404 / 5xx / bad JSON: next model
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  throw new Error("every AI model refused");
 }
 
 async function readPages(bufs, key, subject) {
@@ -225,6 +327,91 @@ async function readPages(bufs, key, subject) {
  * @param {{filePath?: string, subject?: string}} options
  * @returns {Promise<{questions: Array<object>, pages: number, cached: boolean}>}
  */
+/**
+ * Questions of a paper that has a text layer, read by the same AI prompt.
+ * The text is cut into page-sized pieces so each request stays small.
+ *
+ * @param {string} text  the extracted text of the paper
+ * @param {{filePath?: string, subject?: string}} options
+ * @returns {Promise<{questions: Array<object>, subject: string, cached: boolean}>}
+ */
+export async function extractExamText(text, options = {}) {
+  const keys = loadKeys().filter((k) => k.provider === "gemini");
+  if (!keys.length) throw new Error("no Gemini key for the page reader");
+  const clean = String(text || "").trim();
+  if (clean.length < 40) return { questions: [], subject: "", cached: false };
+
+  const hash = createHash("sha1").update(clean).digest("hex").slice(0, 16);
+  const cacheFile = join(CACHE_DIR, `txt-${hash}.json`);
+  if (existsSync(cacheFile)) {
+    const cached = JSON.parse(readFileSync(cacheFile, "utf8"));
+    return { questions: cached.questions, subject: cached.subject || "", cached: true };
+  }
+
+  // A small piece keeps the reply well under the token limit; the page
+  // reader used to cut a long reply in half and lose every question on it.
+  const SIZE = Number(process.env.OLLIN_TEXT_CHARS || 3000);
+  const chunks = [];
+  let current = "";
+  for (const line of clean.split(/\r?\n/)) {
+    if (current.length + line.length + 1 > SIZE && current.trim()) {
+      chunks.push(current);
+      current = "";
+    }
+    current += line + "\n";
+  }
+  if (current.trim()) chunks.push(current);
+
+  const questions = [];
+  const seen = new Set();
+  let printedSubject = "";
+  // Each parallel lane starts on a different key, so the keys work at the same
+  // time instead of all lanes waiting behind key one.
+  let keyIndex = Number(options.keyOffset) || 0;
+  for (const chunk of chunks) {
+    const partFile = join(CACHE_DIR, `txt-${hash}-c${chunks.indexOf(chunk)}.json`);
+    let part = existsSync(partFile) ? JSON.parse(readFileSync(partFile, "utf8")) : null;
+    if (!part) {
+      // A busy key answers 429 for a while: try every key three times, with a
+      // pause between rounds, before the pages of this paper are given up.
+      const rounds = keys.length * 3;
+      for (let attempt = 0; attempt < rounds && !part; attempt++) {
+        if (attempt && attempt % keys.length === 0) await new Promise((r) => setTimeout(r, 8_000));
+        const key = keys[keyIndex++ % keys.length];
+        try {
+          const read = await readTextPages(chunk, key.key, options.subject);
+          part = { subject: read.subject, questions: read.questions };
+          mkdirSync(CACHE_DIR, { recursive: true });
+          writeFileSync(partFile, JSON.stringify(part, null, 1));
+        } catch (error) {
+          if (attempt === rounds - 1) {
+            console.log(
+              `  ! read text of ${(options.filePath || "").split(/[\\/]/).pop()}: ${error.message.slice(0, 80)}`
+            );
+          }
+        }
+      }
+    }
+    if (!part) continue;
+    if (!printedSubject && part.subject) printedSubject = part.subject;
+    for (const q of part.questions || []) {
+      const item = toParsed(q, options.subject);
+      if (!item) continue;
+      const key = item.question.toLowerCase().replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      questions.push(item);
+    }
+  }
+
+  // A paper that gave nothing is not cached, so a later run can try it again.
+  if (questions.length) {
+    mkdirSync(CACHE_DIR, { recursive: true });
+    writeFileSync(cacheFile, JSON.stringify({ file: options.filePath, subject: printedSubject, questions }, null, 1));
+  }
+  return { questions, subject: printedSubject, cached: false };
+}
+
 export async function extractExamPages(buffer, options = {}) {
   const keys = loadKeys().filter((k) => k.provider === "gemini");
   if (!keys.length) throw new Error("no Gemini key for the scan reader");
@@ -251,7 +438,7 @@ export async function extractExamPages(buffer, options = {}) {
   const doc = await task.promise;
   const questions = [];
   let printedSubject = "";
-  let keyIndex = 0;
+  let keyIndex = Number(options.keyOffset) || 0;
   const total = Math.min(doc.numPages, MAX_PAGES);
   try {
     // One picture per page, then a few pages per request: a request costs a

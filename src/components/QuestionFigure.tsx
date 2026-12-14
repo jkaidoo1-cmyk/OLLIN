@@ -24,7 +24,7 @@ export function QuestionFigure({ figure }: { figure?: FigureData | null }) {
   if (!fig) return null;
 
   return (
-    <figure className="my-3 rounded-lg border border-[#e6e6e6] bg-white p-3">
+    <figure className="my-3 rounded-lg border border-[#e6e6e6] bg-white p-2">
       {fig.title && (
         <figcaption className="text-xs font-semibold text-[#333] mb-2 text-center">
           {fig.title}
@@ -74,29 +74,39 @@ export function QuestionFigure({ figure }: { figure?: FigureData | null }) {
 /**
  * A picture from the paper itself: the page its diagram is printed on.
  *
- * The page is kept whole, because a cut picture was wrong too often. It is
- * shown at a browsing size and opens on its own for a closer look, so a page
- * full of other questions does not push the answer box off the screen.
+ * It fills the question width, because the printed labels are small, and it
+ * opens on its own for a closer look on a phone. The height is only capped on
+ * a very tall page, so one picture never pushes the answer box far down.
  */
 function ImageFigure({ fig }: { fig: FigureData }) {
   if (!fig.src) return null;
   return (
-    <a
-      href={fig.src}
-      target="_blank"
-      rel="noreferrer"
-      className="block"
-      title="Open the full page"
-    >
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        src={fig.src}
-        alt={fig.caption || "Picture from the exam paper"}
-        className="w-full h-auto max-h-[65vh] object-contain object-top rounded border border-[#eee] bg-white"
-        loading="lazy"
-        decoding="async"
-      />
-    </a>
+    <div>
+      <a
+        href={fig.src}
+        target="_blank"
+        rel="noreferrer"
+        className="block"
+        title="Open the picture full size"
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={fig.src}
+          alt={fig.caption || "Picture from the exam paper"}
+          className="w-full h-auto max-h-[85vh] object-contain object-top rounded border border-[#eee] bg-white cursor-zoom-in"
+          loading="lazy"
+          decoding="async"
+        />
+      </a>
+      <a
+        href={fig.src}
+        target="_blank"
+        rel="noreferrer"
+        className="mt-1 inline-block text-[11px] text-[#0d6b3d] underline"
+      >
+        Open the picture full size
+      </a>
+    </div>
   );
 }
 

@@ -1206,43 +1206,48 @@ export default function QuizPage() {
     if (target >= 0) goToPage(target);
   };
 
+  // On a phone the numbers and three buttons do not fit on one row: the count
+  // used to wrap to one word per line. Keep the count on its own line there.
   const pager = pageCount > 1 ? (
-    <div className="app-card p-3 flex items-center gap-2">
-      <button
-        type="button"
-        onClick={() => goToPage(currentPage - 1)}
-        disabled={currentPage === 0}
-        className="text-xs font-semibold px-3 min-h-[36px] rounded-lg border border-[var(--border-strong)] text-[var(--ink-soft)] disabled:opacity-40"
-      >
-        Previous
-      </button>
-      <div className="flex-1 min-w-0 text-center">
-        <p className="text-xs font-semibold text-[var(--ink)] tabular-nums">
+    <div className="app-card p-3 flex flex-col sm:flex-row sm:items-center gap-2">
+      <div className="min-w-0 text-center sm:flex-1 sm:text-left">
+        <p className="text-xs font-semibold text-[var(--ink)] tabular-nums whitespace-nowrap">
           Questions {pageFrom + 1}–{pageTo} of {questions.length}
         </p>
         <p className="text-[11px] text-[var(--ink-muted)] tabular-nums">
           Page {currentPage + 1} of {pageCount}
         </p>
       </div>
-      {firstUnanswered >= 0 && firstUnanswered < pageFrom ? (
+      {/* "Next unanswered" used to REPLACE "Next", which stranded anyone who
+          skipped a question: they could not reach the later pages at all. */}
+      <div className="flex items-center gap-2">
         <button
           type="button"
-          onClick={goToFirstUnanswered}
-          className="text-xs font-semibold px-3 min-h-[36px] rounded-lg border border-[var(--border-strong)] text-[var(--primary-strong)]"
-          title="Go to the first question you have not answered"
+          onClick={() => goToPage(currentPage - 1)}
+          disabled={currentPage === 0}
+          className="flex-1 sm:flex-none text-xs font-semibold px-3 min-h-[36px] rounded-lg border border-[var(--border-strong)] text-[var(--ink-soft)] disabled:opacity-40 whitespace-nowrap"
         >
-          Next unanswered
+          Previous
         </button>
-      ) : (
+        {firstUnanswered >= 0 && firstUnanswered < pageFrom && (
+          <button
+            type="button"
+            onClick={goToFirstUnanswered}
+            className="flex-1 sm:flex-none text-xs font-semibold px-3 min-h-[36px] rounded-lg border border-[var(--border-strong)] text-[var(--primary-strong)] whitespace-nowrap"
+            title="Go to the first question you have not answered"
+          >
+            Unanswered
+          </button>
+        )}
         <button
           type="button"
           onClick={() => goToPage(currentPage + 1)}
           disabled={currentPage >= pageCount - 1}
-          className="btn-primary text-xs px-3 min-h-[36px] disabled:opacity-40"
+          className="btn-primary flex-1 sm:flex-none text-xs px-3 min-h-[36px] disabled:opacity-40 whitespace-nowrap"
         >
           Next
         </button>
-      )}
+      </div>
     </div>
   ) : null;
 
@@ -1433,6 +1438,10 @@ export default function QuizPage() {
           })}
 
           {pager}
+
+          {/* The bar floats over the page, so the list needs room under the last
+              card or the final question can never be scrolled fully clear of it. */}
+          <div className="h-16 sm:h-4" aria-hidden />
 
           <div className="sticky bottom-0 -mx-4 sm:mx-0 px-4 sm:px-0 pt-3 pb-[calc(0.75rem_+_env(safe-area-inset-bottom))] sm:pb-3 bg-white/95 backdrop-blur border-t border-[#e0e0e0] flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2">
             <button

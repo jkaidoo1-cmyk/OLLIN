@@ -8,6 +8,7 @@ import { getSessionUser } from "@/lib/session";
 import { checkThrottle } from "@/lib/rate-limit";
 import { isEphemeralHost, isLocalRequest } from "@/lib/server-host";
 import { serverError } from "@/lib/api-errors";
+import { DB_UUID_RE, dbQuizId } from "@/lib/db-quiz-id";
 import { keepAliveResponse } from "@/lib/keep-alive";
 
 // A quiz containing theory answers is marked by AI before the result is
@@ -458,7 +459,12 @@ async function handleSubmit(
       answer_images: Object.keys(photoAnswers).length > 0 ? photoAnswers : undefined,
     };
 
-    if (local) {
+    // An attempt whose id is a database uuid lives in quiz_attempts, even when
+    // the quiz itself came from the file store. Writing it to the file instead
+    // left the database row "in_progress" with no answers, so the roster and
+    // My attempts never showed the result.
+    const attemptInDb = DB_UUID_RE.test(attemptId);
+    if (local && !attemptInDb) {
       // File-mode: persist the completed attempt
       const attempts = readServerAttempts();
       const idx = attempts.findIndex((a) => a.id === attemptId);
@@ -491,27 +497,35 @@ async function handleSubmit(
         }
 
         if (graded.length > 0) {
-          const inserts = [
-            ...graded.map((g) => ({
-              attempt_id: attemptId,
-              question_id: g.question_id,
-              selected_answer: g.selected_answer,
-              is_correct: g.is_correct,
-              marks_awarded: g.marks_awarded,
-            })),
-            // Photos ride in the answer rows, namespaced so grading and the
-            // answer list keep treating them as attachments rather than text.
-            ...Object.entries(photoAnswers).map(([qid, dataUrl]) => ({
-              attempt_id: attemptId,
-              question_id: `photo:${qid}`,
-              selected_answer: dataUrl,
-              is_correct: null,
-              marks_awarded: 0,
-            })),
-          ];
+          // A file-store question is keyed "pq-…" while attempt_answers.question_id
+          // is a uuid, so the row was rejected and no answer was ever saved for a
+          // past-question quiz. Map it the same way the sync does.
+          const inserts = graded.map((g) => ({
+            attempt_id: attemptId,
+            question_id: String(g.question_id).startsWith("pq-")
+              ? dbQuizId(g.question_id)
+              : g.question_id,
+            selected_answer: g.selected_answer,
+            is_correct: g.is_correct,
+            marks_awarded: g.marks_awarded,
+          }));
           await admin.from("attempt_answers").upsert(inserts, {
             onConflict: "attempt_id,question_id",
           });
+          // Photos ride in separate rows: their "photo:" id is not a question
+          // uuid, so one photo would make the whole answer set fail to insert.
+          const photos = Object.entries(photoAnswers).map(([qid, dataUrl]) => ({
+            attempt_id: attemptId,
+            question_id: `photo:${qid}`,
+            selected_answer: dataUrl,
+            is_correct: null,
+            marks_awarded: 0,
+          }));
+          if (photos.length > 0) {
+            await admin.from("attempt_answers").upsert(photos, {
+              onConflict: "attempt_id,question_id",
+            });
+          }
         }
 
         const { data: updatedRows, error: updateError } = await admin

@@ -38,6 +38,23 @@ function cleanText(text) {
   return text.replace(/\s+/g, " ").trim();
 }
 
+/**
+ * One option as it should read on the site: a single line, with no answer
+ * marker and no second copy of its letter.
+ */
+function cleanChoiceText(text) {
+  let out = cleanText(text);
+  // "Ans: b" / "Answer: c" printed at the end of the option line.
+  out = out.replace(
+    /\s*(?:Ans(?:wer)?|Correct\s*answer)\s*[:.\-=]?\s*\(?[a-hA-H]\)?\.?$/i,
+    "",
+  );
+  // A letter that survived the split: "a) text" or "b. text". The space keeps
+  // "e.g. …" and "A. Smith" intact.
+  out = out.replace(/^\(?[a-hA-H]\)?\s*[.):]\s+/, "");
+  return out.trim();
+}
+
 /** A line may carry two options side by side: "a) one   b) two". */
 function splitOptions(line) {
   const first = line.match(OPTION_RE);

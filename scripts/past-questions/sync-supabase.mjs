@@ -121,11 +121,23 @@ function uuidFrom(seed) {
 /** Read every row: PostgREST returns at most 1000 per request by default. */
 async function fetchAll(db, table, columns) {
   const rows = [];
-  for (let from = 0; ; from += 1000) {
-    const { data, error } = await db.from(table).select(columns).range(from, from + 999);
-    if (error) throw new Error(`${table}: ${error.message}`);
+  // Small pages and more tries: a big read is the request this network drops.
+  const PAGE = 300;
+  for (let from = 0; ; from += PAGE) {
+    let data = null;
+    for (let attempt = 1; attempt <= 10; attempt += 1) {
+      const result = await db.from(table).select(columns).range(from, from + PAGE - 1);
+      if (!result.error) {
+        data = result.data;
+        break;
+      }
+      const retryable = /fetch failed|timeout|network|ECONN|terminated/i.test(result.error.message);
+      if (!retryable || attempt === 10) throw new Error(`${table}: ${result.error.message}`);
+      console.log(`${table} ${from}: ${result.error.message} — retrying`);
+      await new Promise((r) => setTimeout(r, 1000 * attempt));
+    }
     rows.push(...(data || []));
-    if (!data || data.length < 1000) return rows;
+    if (!data || data.length < PAGE) return rows;
   }
 }
 

@@ -4,6 +4,7 @@ import { getSessionUser, type SessionUser } from "@/lib/session";
 import { getClientIp, checkThrottle } from "@/lib/rate-limit";
 import { serverError, userError } from "@/lib/api-errors";
 import { isEphemeralHost, isLocalRequest } from "@/lib/server-host";
+import { dbQuizId } from "@/lib/db-quiz-id";
 
 // ── Input clamping helpers ─────────────────────────────
 // Every client-supplied field is length/range-capped before it reaches the
@@ -124,16 +125,17 @@ export async function GET(request: NextRequest) {
           if (!session) {
             return NextResponse.json({ error: "Only the quiz creator or an admin can view attempts" }, { status: 403 });
           }
+          const dbIds = (quizId ? [quizId] : quizIds).map(dbQuizId);
           if (session.role !== "admin") {
             const { data: owned } = await admin
               .from("quizzes")
               .select("id, host_id")
-              .in("id", quizId ? [quizId] : quizIds);
-            if (!ownsAllQuizzes(session, quizId ? [quizId] : quizIds, owned || [])) {
+              .in("id", dbIds);
+            if (!ownsAllQuizzes(session, dbIds, owned || [])) {
               return NextResponse.json(FORBIDDEN_ROSTER, { status: 403 });
             }
           }
-          query = quizId ? query.eq("quiz_id", quizId) : query.in("quiz_id", quizIds);
+          query = quizId ? query.eq("quiz_id", dbIds[0]) : query.in("quiz_id", dbIds);
         } else if (!session || session.role !== "admin") {
           return userError("forbidden");
         }
@@ -366,6 +368,10 @@ export async function POST(request: NextRequest) {
       const { createAdminClient } = await import("@/lib/supabase/server");
       const admin = await createAdminClient();
       if (admin) {
+        // The file store keys a past-question quiz as "pq-…" while
+        // quiz_attempts.quiz_id is a uuid. Map the id so an attempt started
+        // from a file-store quiz still finds its database row.
+        const storeQuizId = dbQuizId(safeQuizId);
         const session = await getSessionUser(request).catch(() => null);
         // The attempt must belong to the signed-in account, or it never shows
         // in "My attempts" and the duplicate guard never sees it.
@@ -376,7 +382,7 @@ export async function POST(request: NextRequest) {
           const resumeQuery = admin
             .from("quiz_attempts")
             .select("*")
-            .eq("quiz_id", safeQuizId)
+            .eq("quiz_id", storeQuizId)
             .eq("status", "in_progress")
             .limit(1);
           const { data: resumable } = participantId
@@ -392,7 +398,7 @@ export async function POST(request: NextRequest) {
             const { data: claimed } = await admin
               .from("quiz_attempts")
               .update({ participant_id: participantId })
-              .eq("quiz_id", safeQuizId)
+              .eq("quiz_id", storeQuizId)
               .eq("status", "in_progress")
               .eq("participant_name", name)
               .is("participant_id", null)
@@ -411,13 +417,13 @@ export async function POST(request: NextRequest) {
           const { data: quizRow } = await admin
             .from("quizzes")
             .select("max_attempts")
-            .eq("id", safeQuizId)
+            .eq("id", storeQuizId)
             .maybeSingle();
           const allowed = Math.max(1, Number(quizRow?.max_attempts) || 1);
           const { count: completedCount } = await admin
             .from("quiz_attempts")
             .select("id", { count: "exact", head: true })
-            .eq("quiz_id", safeQuizId)
+            .eq("quiz_id", storeQuizId)
             .eq("participant_id", participantId)
             .in("status", ["completed", "timed_out"]);
           if ((completedCount ?? 0) >= allowed) {
@@ -437,7 +443,7 @@ export async function POST(request: NextRequest) {
         const { data: created, error: insertError } = await admin
           .from("quiz_attempts")
           .insert({
-            quiz_id: safeQuizId,
+            quiz_id: storeQuizId,
             participant_id: participantId,
             participant_name: name,
             total_questions: clampInt(total_questions, 0, 1000, 0),
