@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { BrandMark } from "@/components/Logo";
 import { BottomNav } from "@/components/BottomNav";
+import { Sidebar } from "@/components/Sidebar";
 import { usePathname, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { isLocalMode, getLocalUser, getUnreadCount } from "@/lib/local";
@@ -185,41 +186,45 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   }, []);
 
   return (
-    <div className="min-h-screen">
-      {local && (
-        <div className="bg-[#0b5d34] text-white/90 text-center py-1 text-[11px] font-medium">
-          Limited storage — data is saved on this server only and may not persist
-        </div>
-      )}
+    <div className="min-h-screen app-shell">
+      <Sidebar unreadCount={unreadCount} />
 
-      <header className="app-topbar">
-        <div className="app-column h-16 flex items-center justify-between">
-          <Link href="/dashboard" className="flex items-center gap-2 no-underline">
-            <BrandMark />
-            <span className="brand-word">Ollin</span>
-          </Link>
-
-          <div className="flex items-center gap-2.5">
-            <Link
-              href="/dashboard/notifications"
-              replace
-              className="icon-btn relative"
-              aria-label="Notifications"
-            >
-              <Bell className="w-[18px] h-[18px]" />
-              {unreadCount > 0 && (
-                <span className="absolute top-1 right-1 w-2 h-2 bg-[#ef4444] rounded-full ring-2 ring-white" />
-              )}
-            </Link>
+      <div className="app-main">
+        {local && (
+          <div className="bg-[#0b5d34] text-white/90 text-center py-1 text-[11px] font-medium">
+            Limited storage — data is saved on this server only and may not persist
           </div>
-        </div>
-      </header>
+        )}
 
-      <main className="app-column pt-2 pb-32">
-        {children}
-      </main>
+        <header className="app-topbar">
+          <div className="app-column h-16 flex items-center justify-between">
+            <Link href="/dashboard" className="flex items-center gap-2 no-underline">
+              <BrandMark />
+              <span className="brand-word">Ollin</span>
+            </Link>
 
-      <BottomNav />
+            <div className="flex items-center gap-2.5">
+              <Link
+                href="/dashboard/notifications"
+                replace
+                className="icon-btn relative"
+                aria-label="Notifications"
+              >
+                <Bell className="w-[18px] h-[18px]" />
+                {unreadCount > 0 && (
+                  <span className="absolute top-1 right-1 w-2 h-2 bg-[#ef4444] rounded-full ring-2 ring-white" />
+                )}
+              </Link>
+            </div>
+          </div>
+        </header>
+
+        <main className="app-column pt-2 pb-32">
+          {children}
+        </main>
+
+        <BottomNav />
+      </div>
     </div>
   );
 }

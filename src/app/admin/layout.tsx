@@ -128,11 +128,11 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           <div className="flex items-center shrink-0 ml-auto sm:ml-0">
             <button
               onClick={handleLogout}
-              className="icon-btn w-auto px-3 gap-1.5"
+              className="icon-btn w-auto px-3 gap-1.5 whitespace-nowrap"
               aria-label="Log out"
             >
-              <LogOut className="w-5 h-5" />
-              <span className="hidden sm:inline text-sm font-medium">Log out</span>
+              <LogOut className="w-5 h-5 shrink-0" />
+              <span className="hidden sm:inline text-sm font-medium whitespace-nowrap">Log out</span>
             </button>
           </div>
         </div>

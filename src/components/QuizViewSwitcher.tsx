@@ -22,7 +22,7 @@ export function QuizViewSwitcher() {
   const pathname = usePathname();
 
   return (
-    <nav aria-label="Quiz views" className="flex shrink-0 flex-col gap-1.5">
+    <nav aria-label="Quiz views" className="quiz-view-switcher flex shrink-0 flex-col gap-1.5">
       {VIEWS.map((view) => {
         const active = view.href === pathname;
         return (

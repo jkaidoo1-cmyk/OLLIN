@@ -173,7 +173,9 @@ export default function DashboardPage() {
   }
 
   return (
-    <div className="space-y-6 pt-2">
+    <div className="pt-2">
+      <div className="space-y-5 lg:grid lg:grid-cols-[1.15fr_0.85fr] lg:gap-6 lg:items-start">
+      <div className="space-y-4">
       {/* Greeting */}
       <div>
         <h1 className="greeting">Hi{userName ? `, ${userName}` : " there"}</h1>
@@ -201,7 +203,9 @@ export default function DashboardPage() {
           New quiz
         </span>
       </Link>
+      </div>
 
+      <div className="space-y-6">
       {/* Stats */}
       <div className="grid grid-cols-2 gap-3">
         {[
@@ -303,6 +307,8 @@ export default function DashboardPage() {
           </div>
         </div>
       )}
+      </div>
+      </div>
     </div>
   );
 }

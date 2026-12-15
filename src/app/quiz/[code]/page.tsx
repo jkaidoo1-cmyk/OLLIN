@@ -1254,7 +1254,7 @@ export default function QuizPage() {
   return (
     <div className="min-h-screen flex flex-col">
       <header className="glass-strong sticky top-0 z-50">
-        <div className="app-column h-14 flex items-center justify-between">
+        <div className="app-column quiz-column h-14 flex items-center justify-between">
           <span className="text-sm font-medium truncate">{quiz!.title}</span>
           <div className="flex items-center gap-3">
             {initialSeconds !== null && (
@@ -1266,7 +1266,7 @@ export default function QuizPage() {
           </div>
         </div>
         {/* Sticky progress bar — fills as questions are answered, always visible */}
-        <div className="app-column pb-2">
+        <div className="app-column quiz-column pb-2">
           <div className="h-1 bg-[var(--border)] rounded-full overflow-hidden">
             <div
               className="h-full bg-[var(--primary)] rounded-full transition-all duration-300 ease-out"
@@ -1277,7 +1277,7 @@ export default function QuizPage() {
       </header>
 
       <main className="flex-1 px-4 py-6">
-        <div className="app-column space-y-3">
+        <div className="app-column quiz-column space-y-3">
           {/* Offline: the paper is marked on this device and filed later. Theory
               answers are kept with it and marked by the server on reconnect. */}
           {offline && (

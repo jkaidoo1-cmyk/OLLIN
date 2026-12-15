@@ -107,7 +107,7 @@ export default function LoginPage() {
         </div>
       </header>
 
-      <main className="app-column py-8">
+      <main className="auth-column py-8">
         <h1 className="greeting">Welcome back</h1>
         <p className="greeting-sub mb-6">Sign in to your Ollin account.</p>
 

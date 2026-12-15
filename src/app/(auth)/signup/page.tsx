@@ -114,7 +114,7 @@ export default function SignupPage() {
         </div>
       </header>
 
-      <main className="app-column py-8">
+      <main className="auth-column py-8">
         <h1 className="greeting">Create your account</h1>
         <p className="greeting-sub mb-6">Sign up to get access to quizzes.</p>
 

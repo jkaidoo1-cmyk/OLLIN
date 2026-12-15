@@ -7,6 +7,7 @@ import { ArrowLeft, User, Ticket } from "lucide-react";
 import { BrandMark, BrandSpinner } from "@/components/Logo";
 import { getCurrentUser } from "@/lib/current-user";
 import { BottomNav } from "@/components/BottomNav";
+import { Sidebar } from "@/components/Sidebar";
 import { usePendingAction } from "@/lib/use-pending-action";
 
 export default function JoinQuizPage() {
@@ -75,7 +76,9 @@ export default function JoinQuizPage() {
 
   if (showShell) {
     return (
-      <div className="min-h-screen">
+      <div className="min-h-screen app-shell">
+        <Sidebar />
+        <div className="app-main">
         <header className="app-topbar">
           <div className="app-column h-16 flex items-center justify-between">
             <Link href="/dashboard" className="flex items-center gap-2 no-underline">
@@ -86,6 +89,7 @@ export default function JoinQuizPage() {
         </header>
 
         <main className="app-column pt-2 pb-32">
+          <div className="join-box">
           <div className="mb-6">
             <Link
               href="/dashboard"
@@ -131,9 +135,11 @@ export default function JoinQuizPage() {
               )}
             </button>
           </form>
+          </div>
         </main>
 
         <BottomNav />
+        </div>
       </div>
     );
   }
@@ -152,7 +158,7 @@ export default function JoinQuizPage() {
         </div>
       </header>
 
-      <main className="app-column py-6">
+      <main className="auth-column py-6">
         <Link
           href="/"
           className="inline-flex items-center gap-1.5 text-sm text-[var(--ink-muted)] hover:text-[var(--ink)] mb-6 no-underline"
