@@ -189,6 +189,20 @@ a:hover { text-decoration: none; }
 
 /* Narrow column for the sign-in and sign-up forms: a form line that spans a
    desktop width reads as a text box, not as a field to fill in. */
+.support-column {
+  width: 100%;
+  max-width: 680px;
+  margin: 0 auto;
+  padding-left: 1.15rem;
+  padding-right: 1.15rem;
+}
+@media (min-width: 1024px) {
+  .app-shell .support-column {
+    padding-left: 2.25rem;
+    padding-right: 2.25rem;
+  }
+}
+
 .auth-column {
   width: 100%;
   max-width: 460px;

@@ -119,7 +119,7 @@ export default function SignupPage() {
         <p className="greeting-sub mb-6">Sign up to get access to quizzes.</p>
 
         {error && (
-          <div className="text-sm px-4 py-3 bg-[#fcedec] border border-[#f3d2ce] text-[#a32a20] rounded-2xl mb-5">
+          <div role="alert" className="text-sm px-4 py-3 bg-[#fcedec] border border-[#f3d2ce] text-[#a32a20] rounded-2xl mb-5">
             {error}
           </div>
         )}

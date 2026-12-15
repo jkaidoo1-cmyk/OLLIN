@@ -177,7 +177,7 @@ export default function MyQuizzesPage() {
             <span className="block text-sm font-bold text-[var(--ink)]">
               {filter === "all" ? "No quizzes yet" : `No ${filter} quizzes`}
             </span>
-            <span className="block text-xs text-[var(--ink-muted)]">Tap + to create your first one</span>
+            <span className="block text-xs text-[var(--ink-muted)]">Create your first quiz to see it here</span>
           </span>
         </Link>
       ) : (

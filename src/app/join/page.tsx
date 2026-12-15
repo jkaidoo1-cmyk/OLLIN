@@ -10,6 +10,18 @@ import { BottomNav } from "@/components/BottomNav";
 import { Sidebar } from "@/components/Sidebar";
 import { usePendingAction } from "@/lib/use-pending-action";
 
+// Accept any code shape the platform issues (3-3, SMKR8VX9, FALLBACK-…),
+// and let people paste the whole share link instead of hunting for the code.
+const extractCode = (value: string) => {
+  const raw = value.trim();
+  if (!raw) return "";
+
+  const fromLink = raw.match(/(?:\/quiz\/|[?&]code=)([A-Za-z0-9-]+)/i);
+  const candidate = fromLink ? decodeURIComponent(fromLink[1]) : raw;
+  const cleaned = candidate.replace(/[^A-Za-z0-9-]/g, "").replace(/-+/g, "-").replace(/^-+|-+$/g, "");
+  return cleaned.toUpperCase();
+};
+
 export default function JoinQuizPage() {
   const [code, setCode] = useState("");
   // Joining navigates; a second tap before the route change would push twice.
@@ -20,6 +32,10 @@ export default function JoinQuizPage() {
   const router = useRouter();
 
   useEffect(() => {
+    // Prefill when the landing page sent the code in the URL.
+    const preset = new URLSearchParams(window.location.search).get("code");
+    if (preset) setCode(extractCode(preset).slice(0, 24));
+
     const check = async () => {
       const user = await getCurrentUser();
       if (user) {
@@ -29,18 +45,6 @@ export default function JoinQuizPage() {
     };
     check();
   }, []);
-
-  // Accept any code shape the platform issues (3-3, SMKR8VX9, FALLBACK-…),
-  // and let people paste the whole share link instead of hunting for the code.
-  const extractCode = (value: string) => {
-    const raw = value.trim();
-    if (!raw) return "";
-
-    const fromLink = raw.match(/(?:\/quiz\/|[?&]code=)([A-Za-z0-9-]+)/i);
-    const candidate = fromLink ? decodeURIComponent(fromLink[1]) : raw;
-    const cleaned = candidate.replace(/[^A-Za-z0-9-]/g, "").replace(/-+/g, "-").replace(/^-+|-+$/g, "");
-    return cleaned.toUpperCase();
-  };
 
   const handleJoin = (e: React.FormEvent) => {
     e.preventDefault();
@@ -117,6 +121,9 @@ export default function JoinQuizPage() {
                   required
                   placeholder="ABC-123"
                   maxLength={24}
+                  autoCapitalize="characters"
+                  autoComplete="off"
+                  spellCheck={false}
                   className="input-field pl-10 text-center text-xl font-bold tracking-[0.22em] uppercase"
                 />
               </div>
@@ -203,7 +210,10 @@ export default function JoinQuizPage() {
                 onChange={(e) => handleCodeInput(e.target.value)}
                 required
                 placeholder="9RX-DHJ"
-                maxLength={7}
+                maxLength={24}
+                autoCapitalize="characters"
+                autoComplete="off"
+                spellCheck={false}
                 className="input-field pl-10 text-center text-xl font-bold tracking-[0.22em] uppercase"
               />
             </div>

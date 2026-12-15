@@ -112,7 +112,7 @@ export default function LoginPage() {
         <p className="greeting-sub mb-6">Sign in to your Ollin account.</p>
 
         {error && (
-          <div className="text-sm px-4 py-3 bg-[#fcedec] border border-[#f3d2ce] text-[#a32a20] rounded-2xl mb-5">
+          <div role="alert" className="text-sm px-4 py-3 bg-[#fcedec] border border-[#f3d2ce] text-[#a32a20] rounded-2xl mb-5">
             {error}
           </div>
         )}
@@ -217,11 +217,11 @@ export default function LoginPage() {
               <p className="text-xs text-[var(--ink-muted)]">
                 Enter your account email — the admin will be notified to reset your password.
               </p>
-              {fpError && <p className="text-xs text-[#a32a20]">{fpError}</p>}
+              {fpError && <p role="alert" className="text-xs text-[#a32a20]">{fpError}</p>}
               <input
                 type="email"
                 value={fpEmail}
-                onChange={(e) => setFpEmail(e.target.value)}
+                onChange={(e) => setFpEmail(e.target.value)} aria-label="Account email"
                 required
                 placeholder="you@university.edu"
                 className="input-field"

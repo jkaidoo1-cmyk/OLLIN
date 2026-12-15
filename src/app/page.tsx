@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Bell, ClipboardList, Plus, Sparkles } from "lucide-react";
+import { ArrowRight, ClipboardList, Plus, Share2, Sparkles } from "lucide-react";
 import { BrandMark } from "@/components/Logo";
 import { isLocalMode, getLocalUser } from "@/lib/local";
 
@@ -54,18 +54,10 @@ export default function Home() {
               Make a quiz, or jump into one with a code.
             </p>
 
-            <div className="join-pill mt-6">
-              <input placeholder="Enter quiz code" aria-label="Quiz code" readOnly />
-              <Link href="/join" className="join-pill-go">Join</Link>
-            </div>
-
             <div className="mt-5 flex flex-col gap-2 landing-cta">
               <Link href={authed ? "/dashboard" : "/login"} className="btn-primary w-full">
                 {authed ? "Go to dashboard" : "Get started"}
                 <ArrowRight className="w-4 h-4" />
-              </Link>
-              <Link href="/join" className="btn-ghost w-full">
-                Join a quiz instead
               </Link>
             </div>
           </div>
@@ -103,7 +95,7 @@ export default function Home() {
             {[
               { num: "01", title: "Upload your material", desc: "Paste notes or upload a PDF/DOCX file.", icon: ClipboardList },
               { num: "02", title: "Generate questions", desc: "Review and edit the questions before publishing.", icon: Sparkles },
-              { num: "03", title: "Share one code", desc: "Classmates join by code and see their results.", icon: Bell },
+              { num: "03", title: "Share one code", desc: "Classmates join by code and see their results.", icon: Share2 },
             ].map((item) => (
               <div key={item.num} className="list-row">
                 <span className="tile-icon">

@@ -238,7 +238,7 @@ export default function DashboardPage() {
             </span>
             <span className="flex-1 min-w-0">
               <span className="block text-sm font-bold text-[var(--ink)]">No quizzes yet</span>
-              <span className="block text-xs text-[var(--ink-muted)]">Tap + to create your first one</span>
+              <span className="block text-xs text-[var(--ink-muted)]">Create your first quiz to see it here</span>
             </span>
             <ArrowRight className="w-4 h-4 text-[var(--ink-muted)] shrink-0" />
           </Link>
