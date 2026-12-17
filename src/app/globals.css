@@ -324,8 +324,10 @@ a:hover { text-decoration: none; }
     transition: margin-left 250ms cubic-bezier(0.22, 1, 0.36, 1);
   }
   .app-shell.side-open .app-main { margin-left: 248px; }
-  .app-shell:not(.side-open) main { padding-top: 3.5rem; }
-  .app-shell .app-topbar { display: none; }
+  /* The rail carries the logo while it is open. When it is closed, the top
+     bar stays visible so the logo is always on screen. */
+  .app-shell.side-open .app-topbar { display: none; }
+  .app-shell:not(.side-open) .app-topbar .app-column { padding-left: 4.25rem; }
   .app-shell .app-column {
     max-width: 1120px;
     padding-left: 2.25rem;
