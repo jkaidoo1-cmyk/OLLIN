@@ -327,6 +327,9 @@ a:hover { text-decoration: none; }
   /* The rail carries the logo while it is open. When it is closed, the top
      bar stays visible so the logo is always on screen. */
   .app-shell.side-open .app-topbar { display: none; }
+  /* On narrow desktops the fixed menu button sits over the column edge, so
+     the logo shifts right to clear it. On wide screens the column is centred
+     and the logo lines up with the page content. */
   .app-shell:not(.side-open) .app-topbar .app-column { padding-left: 4.25rem; }
   .app-shell .app-column {
     max-width: 1120px;
@@ -342,6 +345,9 @@ a:hover { text-decoration: none; }
   .greeting { font-size: 2.35rem; }
   .greeting-sub { font-size: 0.98rem; }
   .quiz-column { max-width: 1040px; }
+}
+@media (min-width: 1200px) {
+  .app-shell:not(.side-open) .app-topbar .app-column { padding-left: 2.25rem; }
 }
 
 /* Landing page: two columns on desktop. */

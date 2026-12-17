@@ -174,7 +174,7 @@ export default function DashboardPage() {
 
   return (
     <div className="pt-2">
-      <div className="lg:flex lg:items-center lg:justify-between lg:gap-6">
+      <div className="lg:grid lg:grid-cols-[1.15fr_0.85fr] lg:gap-6 lg:items-center">
       {/* Greeting */}
       <div>
         <h1 className="greeting">Hi{userName ? `, ${userName}` : " there"}</h1>
@@ -182,7 +182,7 @@ export default function DashboardPage() {
       </div>
 
       {/* Join by code */}
-      <form onSubmit={joinQuiz} className="join-pill mt-4 lg:mt-0 lg:w-[360px] lg:shrink-0">
+      <form onSubmit={joinQuiz} className="join-pill mt-4 lg:mt-0 lg:col-start-2 lg:w-full">
         <input
           value={code}
           onChange={(e) => setCode(e.target.value.toUpperCase())}
