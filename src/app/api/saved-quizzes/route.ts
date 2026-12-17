@@ -56,11 +56,23 @@ async function targetsFor(courseId: string): Promise<string[]> {
 async function sbReadSaved(): Promise<SavedQuizLink[] | null> {
   const supabase = await createAdminClient();
   if (!supabase) return null;
-  const { data, error } = await supabase
-    .from("saved_quizzes")
-    .select("quiz_id, course_id, saved_at");
-  if (error) throw new Error(error.message);
-  return (data || []).map((r: any) => ({
+  // Supabase returns at most 1000 rows per select. There are more links than
+  // that, so read every page; the old single select cut the list at 1000 and
+  // made later quizzes look like they were not in Test quizzes.
+  const rows: any[] = [];
+  const PAGE = 1000;
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await supabase
+      .from("saved_quizzes")
+      .select("quiz_id, course_id, saved_at")
+      .order("quiz_id")
+      .order("course_id")
+      .range(from, from + PAGE - 1);
+    if (error) throw new Error(error.message);
+    rows.push(...(data || []));
+    if (!data || data.length < PAGE) break;
+  }
+  return rows.map((r: any) => ({
     quiz_id: r.quiz_id,
     course_id: r.course_id,
     saved_at: r.saved_at,
