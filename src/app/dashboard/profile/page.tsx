@@ -71,6 +71,7 @@ export default function ProfilePage() {
     invalidateResource("saved-quizzes");
     invalidateResource("my-quizzes");
     invalidateResource("dashboard");
+    invalidateResource("me");
     try {
       await Promise.all([
         warmResource("courses", async () => {
@@ -153,6 +154,8 @@ export default function ProfilePage() {
               role: local.role || "student",
               program_id: local.program_id ?? null,
               current_year: local.current_year ?? 1,
+              current_semester:
+                typeof local.current_semester === "number" ? local.current_semester : null,
             });
             return;
           }
@@ -213,6 +216,8 @@ export default function ProfilePage() {
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
         syncLocalMirror({ current_year: y });
+        putResource("profile", { ...me, current_year: y });
+        invalidateResource("me");
         setSavedYearFlash(y);
         setTimeout(() => setSavedYearFlash(null), 1800);
         refreshAfterClassChange();
@@ -243,6 +248,8 @@ export default function ProfilePage() {
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
         syncLocalMirror({ current_semester: semester });
+        putResource("profile", { ...me, current_semester: semester });
+        invalidateResource("me");
         setSavedSemesterFlash(semester);
         setTimeout(() => setSavedSemesterFlash(null), 1800);
         refreshAfterClassChange();
@@ -294,6 +301,8 @@ export default function ProfilePage() {
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
         syncLocalMirror({ program_id: nextId });
+        putResource("profile", { ...me, program_id: nextId });
+        invalidateResource("me");
         refreshAfterClassChange();
       } else {
         setMe((m) => (m ? { ...m, program_id: previousId } : m));

@@ -20,9 +20,14 @@ export async function GET() {
       let profile = stored;
       if (!profile) {
         try {
-          const supabase = await timed(marks, "client", () => createClient());
-          if (supabase) {
-            const { data, error } = await timed<any>(marks, "profile", () => supabase
+          // Service-role client: the custom session cookie is unknown to
+          // Postgres, so row-level security hid the student's own profile from
+          // the anonymous client. Profile edits saved to the database were
+          // then ignored here and the old year/programme/semester stayed on screen.
+          const { createAdminClient } = await import("@/lib/supabase/server");
+          const admin = await timed(marks, "client", () => createAdminClient());
+          if (admin) {
+            const { data, error } = await timed<any>(marks, "profile", () => admin
               .from("profiles")
               .select("id, email, full_name, role, program_id, current_year, current_semester")
               .eq("id", sessionUser.id)
@@ -67,7 +72,7 @@ export async function GET() {
     }
     const { data: profile } = await supabase
       .from("profiles")
-      .select("id, email, full_name, role")
+      .select("id, email, full_name, role, program_id, current_year, current_semester")
       .eq("id", userData.user.id)
       .single();
     return NextResponse.json({
@@ -76,6 +81,9 @@ export async function GET() {
         email: userData.user.email,
         full_name: userData.user.user_metadata?.full_name || null,
         role: "student",
+        program_id: userData.user.user_metadata?.program_id ?? null,
+        current_year: userData.user.user_metadata?.current_year ?? null,
+        current_semester: userData.user.user_metadata?.current_semester ?? null,
       },
     });
   } catch {

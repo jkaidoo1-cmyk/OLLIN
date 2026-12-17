@@ -981,15 +981,27 @@ export async function getCourses(
   }
 
   const supabase = await getServerSupabase();
-  let query = supabase.from("courses").select("*").order("code", { ascending: true });
-  if (programId) {
-    // Include courses for this program AND general courses (no program)
-    query = query.or(`program_id.eq.${programId},program_id.is.null`);
+  // Supabase returns at most 1000 rows per select. The catalogue has more
+  // courses than that, so read every page; the old single select cut the list
+  // at 1000 and hid courses (and their quizzes) from Test quizzes.
+  const rows: Course[] = [];
+  const PAGE = 1000;
+  for (let from = 0; ; from += PAGE) {
+    let query = supabase
+      .from("courses")
+      .select("*")
+      .order("code", { ascending: true })
+      .order("id", { ascending: true });
+    if (programId) {
+      // Include courses for this program AND general courses (no program)
+      query = query.or(`program_id.eq.${programId},program_id.is.null`);
+    }
+    const { data, error } = await query.range(from, from + PAGE - 1);
+    if (error) return rows;
+    rows.push(...((data || []) as Course[]));
+    if (!data || data.length < PAGE) break;
   }
-
-  const { data, error } = await query;
-  if (error) return [];
-  return data || [];
+  return rows;
 }
 
 export async function getCourseById(

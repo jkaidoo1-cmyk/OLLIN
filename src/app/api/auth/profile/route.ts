@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getSessionUser } from "@/lib/session";
+import { getSessionUser, invalidateSessionUserCache } from "@/lib/session";
 import { readLocalUsers, writeLocalUsers } from "@/lib/local-users-store";
 import { serverError } from "@/lib/api-errors";
 
@@ -159,6 +159,7 @@ export async function PATCH(request: NextRequest) {
             message: "Your profile change wasn't saved. Please try again.",
           });
         }
+        invalidateSessionUserCache(undefined, session.id);
         return NextResponse.json({ message: "Profile updated" });
       }
     }
@@ -173,6 +174,7 @@ export async function PATCH(request: NextRequest) {
     if (updates.current_semester !== undefined) user.current_semester = updates.current_semester;
     if (updates.program_id !== undefined) user.program_id = updates.program_id;
     writeLocalUsers(users);
+    invalidateSessionUserCache(undefined, session.id);
     return NextResponse.json({ message: "Profile updated" });
   } catch (error) {
     return NextResponse.json(

@@ -22,16 +22,26 @@ export async function readMyQuizzes(session: {
     const { createAdminClient } = await import("@/lib/supabase/server");
     const admin = await createAdminClient();
     if (admin) {
-      const [quizResult, courseResult] = await Promise.all([
-        admin
-          .from("quizzes")
-          .select("*")
-          .eq("host_id", session.id)
-          .order("created_at", { ascending: false }),
-        admin.from("courses").select("*"),
-      ]);
+      const quizResult = await admin
+        .from("quizzes")
+        .select("*")
+        .eq("host_id", session.id)
+        .order("created_at", { ascending: false });
       if (!quizResult.error && quizResult.data) quizzes = quizResult.data as MyQuizRow[];
-      if (!courseResult.error && courseResult.data) courses = courseResult.data as CourseRow[];
+      // Courses exceed 1000 rows, so read every page; a single select cut the
+      // list at 1000 and hid courses from the page's filters.
+      const courseRows: CourseRow[] = [];
+      for (let from = 0; ; from += 1000) {
+        const { data, error } = await admin
+          .from("courses")
+          .select("*")
+          .order("id", { ascending: true })
+          .range(from, from + 999);
+        if (error) break;
+        courseRows.push(...((data || []) as CourseRow[]));
+        if (!data || data.length < 1000) break;
+      }
+      courses = courseRows;
     }
   } catch (error) {
     console.error("my-quizzes: Supabase read failed", error);

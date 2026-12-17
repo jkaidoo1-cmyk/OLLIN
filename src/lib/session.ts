@@ -148,6 +148,7 @@ export interface SessionUser {
   full_name?: string | null;
   program_id?: string | null;
   current_year?: number | null;
+  current_semester?: number | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -216,7 +217,7 @@ async function resolveSessionUser(
         if (admin) {
           const { data } = await admin
             .from("profiles")
-            .select("id, email, role, full_name, program_id, current_year")
+            .select("id, email, role, full_name, program_id, current_year, current_semester")
             .ilike("email", payload.email)
             .maybeSingle();
           if (data?.id) {
@@ -227,6 +228,7 @@ async function resolveSessionUser(
               full_name: data.full_name ?? null,
               program_id: data.program_id ?? null,
               current_year: data.current_year ?? null,
+              current_semester: data.current_semester ?? null,
             };
           }
         }
@@ -237,7 +239,16 @@ async function resolveSessionUser(
   const users = readLocalUsers();
   const user = users.find((u) => u.id === payload.userId);
   if (user) {
-    return { id: user.id, email: user.email, role: user.role || "student" };
+    return {
+      id: user.id,
+      email: user.email,
+      role: user.role || "student",
+      full_name: user.full_name ?? null,
+      program_id: user.program_id ?? null,
+      current_year: typeof user.current_year === "number" ? user.current_year : null,
+      current_semester:
+        typeof user.current_semester === "number" ? user.current_semester : null,
+    };
   }
 
   // Built-in admin: resolve deterministically even on an ephemeral or
@@ -246,19 +257,23 @@ async function resolveSessionUser(
     return { id: "admin-001", email: ADMIN_EMAIL, role: "admin" };
   }
 
-  // Not in the file store — try profiles by id.
-  const { createClient } = await import("@/lib/supabase/server");
-  const supabase = await createClient();
+    // Not in the file store — try profiles by id.
+  // Use the service-role client: the app authenticates with its own signed
+  // cookie, which Postgres does not know about, so the anonymous client is
+  // blocked by row-level security and could not read the student's own row.
+  // That made /api/auth/me fall back to stale values and hide profile changes.
+  const { createAdminClient } = await import("@/lib/supabase/server");
+  const supabase = await createAdminClient();
   if (!supabase) return null; // deleted — session revoked
 
-  const resolveByProfile = async (): Promise<{ id: string; email: string; role: string } | null> => {
-    let byId: { data: { id: string; email: string; role: string } | null; error?: unknown } | undefined;
+  const resolveByProfile = async (): Promise<SessionUser | null> => {
+    let byId: { data: SessionUser | null; error?: unknown } | undefined;
     try {
-              byId = await supabase
+      byId = await supabase
         .from("profiles")
-        .select("id, email, role, full_name, program_id, current_year")
+        .select("id, email, role, full_name, program_id, current_year, current_semester")
         .eq("id", payload.userId)
-        .maybeSingle() as unknown as { data: { id: string; email: string; role: string } | null; error?: unknown };
+        .maybeSingle() as unknown as { data: SessionUser | null; error?: unknown };
     } catch {
       /* infra hiccup */
     }
@@ -266,7 +281,7 @@ async function resolveSessionUser(
     const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
     if (byId?.data && UUID_RE.test(byId.data.id)) {
-      return byId.data as { id: string; email: string; role: string };
+      return byId.data;
     }
 
     // Built-in / file-mode ids (e.g. "admin-001") have no matching profile
@@ -277,12 +292,12 @@ async function resolveSessionUser(
       try {
         const byEmail = await supabase
           .from("profiles")
-          .select("id, email, role")
+          .select("id, email, role, full_name, program_id, current_year, current_semester")
           .ilike("email", payload.email)
           .maybeSingle() as unknown as
-          | { data: { id: string; email: string; role: string } | null }
+          | { data: SessionUser | null }
           | undefined;
-        if (byEmail?.data) return byEmail.data as { id: string; email: string; role: string };
+        if (byEmail?.data) return byEmail.data;
       } catch { /* infra hiccup */ }
       // No profile row for this email. This used to fall back to "the first
       // admin" so a session stayed usable — which handed admin rights to any
