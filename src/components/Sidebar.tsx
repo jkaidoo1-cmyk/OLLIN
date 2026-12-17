@@ -10,8 +10,10 @@ import {
   LifeBuoy,
   ListChecks,
   LogIn,
+  Menu,
   Plus,
   UserRound,
+  X,
 } from "lucide-react";
 import { BrandMark } from "@/components/Logo";
 
@@ -33,7 +35,17 @@ const accountItems = [
  * phone layout keeps its bottom bar. It gives the same destinations as the
  * bottom bar, plus the list pages no longer hidden behind "View all".
  */
-export function Sidebar({ unreadCount = 0 }: { unreadCount?: number }) {
+export function Sidebar({
+  unreadCount = 0,
+  open = true,
+  onOpen,
+  onClose,
+}: {
+  unreadCount?: number;
+  open?: boolean;
+  onOpen?: () => void;
+  onClose?: () => void;
+}) {
   const pathname = usePathname();
 
   const isActive = (href: string) => {
@@ -43,11 +55,17 @@ export function Sidebar({ unreadCount = 0 }: { unreadCount?: number }) {
   };
 
   return (
-    <aside className="desktop-sidebar" aria-label="Main">
-      <Link href="/dashboard" className="side-brand no-underline">
-        <BrandMark />
-        <span className="brand-word">Ollin</span>
-      </Link>
+    <>
+    <aside className={`desktop-sidebar${open ? " open" : ""}`} aria-label="Main" aria-hidden={!open}>
+      <div className="side-head">
+        <Link href="/dashboard" className="side-brand no-underline">
+          <BrandMark />
+          <span className="brand-word">Ollin</span>
+        </Link>
+        <button type="button" className="icon-btn side-close" onClick={onClose} aria-label="Hide menu">
+          <X className="w-[18px] h-[18px]" />
+        </button>
+      </div>
 
       <Link href="/dashboard/create" className="side-cta no-underline">
         <Plus className="w-4 h-4" />
@@ -99,5 +117,11 @@ export function Sidebar({ unreadCount = 0 }: { unreadCount?: number }) {
         })}
       </nav>
     </aside>
+    {!open && (
+      <button type="button" className="icon-btn side-toggle" onClick={onOpen} aria-label="Show menu">
+        <Menu className="w-[18px] h-[18px]" />
+      </button>
+    )}
+    </>
   );
 }

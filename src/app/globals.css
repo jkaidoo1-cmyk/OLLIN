@@ -214,8 +214,9 @@ a:hover { text-decoration: none; }
 /* ─── Desktop shell ─────────────────────────────────────
    At 1024px and up the app gets a left navigation rail and a wider content
    area. The phone bottom bar and the top bar with the logo are hidden there:
-   the rail carries both the logo and the links. */
-.desktop-sidebar { display: none; }
+   the rail carries both the logo and the links. The rail slides away and the
+   content moves into its place. */
+.desktop-sidebar, .side-toggle, .side-scrim { display: none; }
 
 @media (min-width: 1024px) {
   body { font-size: 16px; }
@@ -233,6 +234,29 @@ a:hover { text-decoration: none; }
     border-right: 1px solid var(--border);
     padding: 1.25rem 1rem 1.5rem;
     overflow-y: auto;
+    transform: translateX(-100%);
+    visibility: hidden;
+    transition: transform 250ms cubic-bezier(0.22, 1, 0.36, 1), visibility 0s linear 250ms;
+    box-shadow: 0 12px 34px rgba(16, 40, 28, 0.16);
+  }
+  .desktop-sidebar.open {
+    transform: translateX(0);
+    visibility: visible;
+    transition: transform 250ms cubic-bezier(0.22, 1, 0.36, 1), visibility 0s linear 0s;
+  }
+  .side-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+  .side-close { flex-shrink: 0; }
+  .side-toggle {
+    display: flex;
+    position: fixed;
+    top: 14px;
+    left: 16px;
+    z-index: 55;
   }
   .side-brand {
     display: flex;
@@ -293,11 +317,14 @@ a:hover { text-decoration: none; }
     background: #dc2626;
   }
   .app-main {
-    margin-left: 248px;
+    margin-left: 0;
     min-height: 100vh;
     display: flex;
     flex-direction: column;
+    transition: margin-left 250ms cubic-bezier(0.22, 1, 0.36, 1);
   }
+  .app-shell.side-open .app-main { margin-left: 248px; }
+  .app-shell:not(.side-open) main { padding-top: 3.5rem; }
   .app-shell .app-topbar { display: none; }
   .app-shell .app-column {
     max-width: 1120px;

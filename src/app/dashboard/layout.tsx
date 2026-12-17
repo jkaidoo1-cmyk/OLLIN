@@ -21,7 +21,29 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const router = useRouter();
   const [local, setLocal] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [sideOpen, setSideOpen] = useState(true);
   const supabase = createClient();
+
+  // The desktop side menu slides in and out. Remember the last choice.
+  useEffect(() => {
+    try {
+      if (localStorage.getItem("ollin-side-menu") === "closed") setSideOpen(false);
+    } catch { /* storage blocked */ }
+  }, []);
+  const setSideMenu = (open: boolean) => {
+    setSideOpen(open);
+    try {
+      localStorage.setItem("ollin-side-menu", open ? "open" : "closed");
+    } catch { /* storage blocked */ }
+  };
+  useEffect(() => {
+    if (!sideOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSideMenu(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [sideOpen]);
 
   useEffect(() => {
     // Two dashboard routes are legitimately used by admins: the quiz edit page
@@ -186,8 +208,22 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   }, []);
 
   return (
-    <div className="min-h-screen app-shell">
-      <Sidebar unreadCount={unreadCount} />
+    <div className={`min-h-screen app-shell${sideOpen ? " side-open" : ""}`}>
+      <Sidebar
+        unreadCount={unreadCount}
+        open={sideOpen}
+        onOpen={() => setSideMenu(true)}
+        onClose={() => setSideMenu(false)}
+      />
+      {sideOpen && (
+        <button
+          type="button"
+          className="side-scrim"
+          aria-label="Hide menu"
+          tabIndex={-1}
+          onClick={() => setSideMenu(false)}
+        />
+      )}
 
       <div className="app-main">
         {local && (
