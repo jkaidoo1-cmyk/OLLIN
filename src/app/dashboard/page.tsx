@@ -174,8 +174,7 @@ export default function DashboardPage() {
 
   return (
     <div className="pt-2">
-      <div className="space-y-5 lg:grid lg:grid-cols-[1.15fr_0.85fr] lg:gap-6 lg:items-start">
-      <div className="space-y-4">
+      <div className="lg:flex lg:items-center lg:justify-between lg:gap-6">
       {/* Greeting */}
       <div>
         <h1 className="greeting">Hi{userName ? `, ${userName}` : " there"}</h1>
@@ -183,7 +182,7 @@ export default function DashboardPage() {
       </div>
 
       {/* Join by code */}
-      <form onSubmit={joinQuiz} className="join-pill">
+      <form onSubmit={joinQuiz} className="join-pill mt-4 lg:mt-0 lg:w-[360px] lg:shrink-0">
         <input
           value={code}
           onChange={(e) => setCode(e.target.value.toUpperCase())}
@@ -193,9 +192,11 @@ export default function DashboardPage() {
         />
         <button type="submit" disabled={!code.trim()}>Join</button>
       </form>
+      </div>
 
+      <div className="mt-5 space-y-5 lg:grid lg:grid-cols-[1.15fr_0.85fr] lg:gap-6 lg:items-start">
       {/* Create */}
-      <Link href="/dashboard/create" className="hero-card block no-underline">
+      <Link href="/dashboard/create" className="hero-card block no-underline lg:col-start-1 lg:row-start-1">
         <h2>Create a new quiz</h2>
         <p>Add questions, set a pass mark and share it in seconds.</p>
         <span className="hero-btn">
@@ -203,11 +204,9 @@ export default function DashboardPage() {
           New quiz
         </span>
       </Link>
-      </div>
 
-      <div className="space-y-6">
       {/* Stats */}
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-2 gap-3 lg:col-start-2 lg:row-start-1">
         {[
           { label: "Quizzes published", value: publishedCount, dot: statDot[0] },
           { label: "Total attempts", value: totalParticipants, dot: statDot[1] },
@@ -223,7 +222,7 @@ export default function DashboardPage() {
       </div>
 
       {/* My quizzes */}
-      <div>
+      <div className="lg:col-start-1 lg:row-start-2">
         <div className="section-head">
           <h2>My quizzes</h2>
           <Link href="/dashboard/quizzes" className="section-link">
@@ -278,7 +277,7 @@ export default function DashboardPage() {
 
       {/* Performance */}
       {quizStats.some((s) => s.attempts > 0) && (
-        <div>
+        <div className="lg:col-start-2 lg:row-start-2">
           <div className="section-head">
             <h2>Performance</h2>
           </div>
@@ -307,7 +306,6 @@ export default function DashboardPage() {
           </div>
         </div>
       )}
-      </div>
       </div>
     </div>
   );
