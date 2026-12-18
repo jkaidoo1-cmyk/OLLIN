@@ -149,7 +149,7 @@ export default function QuizPage() {
   const joinedAtRef = useRef<string | null>(null);
   const toast = useToast();
 
-  // One place to attach/remove a working photo, shared by every written type.
+  // One place to attach/remove a working photo for a theory answer.
   const pickAnswerPhoto = async (questionId: string, file: File | null | undefined) => {
     if (!file) return;
     try {
@@ -1368,11 +1368,6 @@ export default function QuizPage() {
                     aria-label={`Answer for question ${idx + 1}`}
                     autoComplete="off"
                     className="input-field w-full min-h-[44px] text-[15px] sm:text-sm"
-                  />
-                  <AnswerPhotoField
-                    photo={answerImages[q.id]}
-                    onPick={(file) => pickAnswerPhoto(q.id, file)}
-                    onRemove={() => removeAnswerPhoto(q.id)}
                   />
                 </div>
               ) : q.options && q.options.length > 0 ? (
