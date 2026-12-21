@@ -43,23 +43,22 @@ export default function AdminSettingsPage() {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [source, setSource] = useState<"env" | "file" | "supabase">("file");
-  const [hint, setHint] = useState("");
 
   // Keys are stored server-side (Supabase or config file) — never in the browser.
 
-  const fetchKeys = async () => {
-    try {
-      const res = await fetch("/api/config");
-      const data = await res.json();
-      setKeys(data.api_keys || []);
-      setSource(data.source || "file");
-      setHint(data.hint || "");
-    } catch { /* ignore */ }
-    setLoading(false);
-  };
-
   useEffect(() => {
-    fetchKeys();
+    let alive = true;
+    (async () => {
+      try {
+        const res = await fetch("/api/config");
+        const data = await res.json();
+        if (!alive) return;
+        setKeys(data.api_keys || []);
+        setSource(data.source || "file");
+      } catch { /* ignore */ }
+      if (alive) setLoading(false);
+    })();
+    return () => { alive = false; };
   }, []);
 
   // Persist key changes to the server config file so every user on this
@@ -82,7 +81,6 @@ export default function AdminSettingsPage() {
       const serverKeys = data.api_keys || [];
       setKeys(serverKeys);
       setSource(data.source === "env" || data.source === "supabase" ? data.source : "file");
-      setHint(data.hint || "");
     } catch { /* ignore */ }
   };
 

@@ -84,12 +84,12 @@ export async function POST(request: NextRequest) {
           .maybeSingle();
 
         if (row) {
-          const senderId: string | null = (row as any).sender_id ?? null;
-          const senderEmail: string | null = (row as any).sender_email ?? null;
+          const senderId: string | null = row.sender_id ?? null;
+          const senderEmail: string | null = row.sender_email ?? null;
           const senderName: string =
-            (row as any).sender_name || senderEmail || "there";
+            row.sender_name || senderEmail || "there";
           const subject: string =
-            String((row as any).title || "").replace(/^Support:\s*/, "") || "your message";
+            String(row.title || "").replace(/^Support:\s*/, "") || "your message";
 
           const recipientId = await resolveRecipient(senderId, senderEmail);
 

@@ -5,6 +5,7 @@ import {
   readLocalUsers,
   writeLocalUsers,
   publicUser,
+  type StoredLocalUser,
 } from "@/lib/local-users-store";
 import { getSessionAdmin } from "@/lib/session";
 import { hashPassword } from "@/lib/local-users-store";
@@ -12,7 +13,18 @@ import { recordAdminAction } from "@/lib/audit";
 import { revokeAllForEmail } from "@/lib/session-store";
 import { isEphemeralHost, isLocalRequest } from "@/lib/server-host";
 
-function isEmailTaken(users: any[], email: string, excludeId?: string) {
+/** Row returned to the admin page after creating an account. */
+interface CreatedUser {
+  id: string;
+  email: string;
+  full_name: string;
+  role: string;
+  program_id: string | null;
+  current_year?: number | null;
+  created_at?: string;
+}
+
+function isEmailTaken(users: StoredLocalUser[], email: string, excludeId?: string) {
   const normalized = String(email).toLowerCase().trim();
   return users.some(
     (u) =>
@@ -107,7 +119,7 @@ export async function POST(request: NextRequest) {
           { status: 409 }
         );
       }
-      const newUser: any = {
+      const newUser: StoredLocalUser = {
         id: `user-${Date.now()}`,
         email: String(email).toLowerCase().trim(),
         full_name: full_name || String(email).split("@")[0],
@@ -135,7 +147,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Try Supabase first
-    let createdUser: any = null; // Supabase-created or file-backed user
+    let createdUser: CreatedUser | null = null; // Supabase-created or file-backed user
     let supabaseCreated = false;
 
     const { createAdminClient } = await import("@/lib/supabase/server");
@@ -158,7 +170,7 @@ export async function POST(request: NextRequest) {
         supabaseCreated = true;
         createdUser = {
           id: sbUser.user.id,
-          email: sbUser.user.email,
+          email: sbUser.user.email ?? String(email),
           full_name: full_name || email.split("@")[0],
           role: role || "student",
           program_id: program_id || null,
@@ -190,7 +202,7 @@ export async function POST(request: NextRequest) {
           { status: 409 }
         );
       }
-      const localUser: any = {
+      const localUser: StoredLocalUser = {
         id: `user-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         email: String(email).toLowerCase().trim(),
         full_name: full_name || String(email).split("@")[0],
@@ -265,7 +277,7 @@ export async function PATCH(request: NextRequest) {
         return NextResponse.json({ error: "Admin access required" }, { status: 403 });
       }
       const users = readLocalUsers();
-      const user = users.find((u: any) => u.id === userId);
+      const user = users.find((u) => u.id === userId);
       if (!user) {
         return NextResponse.json({ error: "User not found" }, { status: 404 });
       }
@@ -338,7 +350,7 @@ export async function PATCH(request: NextRequest) {
         return NextResponse.json({ error: "Admin access required" }, { status: 403 });
       }
       const users = readLocalUsers();
-      const user = users.find((u: any) => u.id === userId);
+      const user = users.find((u) => u.id === userId);
       if (!user) {
         return NextResponse.json({ error: "User not found" }, { status: 404 });
       }
@@ -409,11 +421,9 @@ export async function DELETE(request: NextRequest) {
     const adminSupabase = await createAdminClient();
 
     // Try Supabase first
-    let supabaseDeleted = false;
     if (adminSupabase && !local) {
       const { error } = await adminSupabase.auth.admin.deleteUser(userId);
       if (!error) {
-        supabaseDeleted = true;
         const actingAdmin = await getSessionAdmin(request);
         await recordAdminAction(request, actingAdmin, "user.delete", "user", userId, `Deleted account ${userId}`);
         return NextResponse.json({ success: true });
@@ -425,7 +435,7 @@ export async function DELETE(request: NextRequest) {
       return NextResponse.json({ error: "Admin access required" }, { status: 403 });
     }
     const users = readLocalUsers();
-    const target = users.find((u: any) => u.id === userId);
+    const target = users.find((u) => u.id === userId);
     if (!target) {
       return NextResponse.json({ error: "User not found" }, { status: 404 });
     }
@@ -435,7 +445,7 @@ export async function DELETE(request: NextRequest) {
         { status: 400 }
       );
     }
-    const filtered = users.filter((u: any) => u.id !== userId);
+    const filtered = users.filter((u) => u.id !== userId);
     const saved = writeLocalUsers(filtered);
     if (!saved) {
       return NextResponse.json(
@@ -448,27 +458,27 @@ export async function DELETE(request: NextRequest) {
     try {
       const { readServerAttempts, writeServerAttempts } = await import("@/lib/data");
       const attempts = readServerAttempts().filter(
-        (a: any) => a.participant_id !== userId && a.participant_email !== target.email
+        (a) => a.participant_id !== userId && a.participant_email !== target.email
       );
       writeServerAttempts(attempts);
     } catch { /* non-fatal */ }
     try {
       const notifsPath = join(process.cwd(), ".ollin-notifications.json");
       if (existsSync(notifsPath)) {
-        const notifs = JSON.parse(readFileSync(notifsPath, "utf-8"));
+        const notifs = JSON.parse(readFileSync(notifsPath, "utf-8")) as { user_id?: string }[];
         writeFileSync(
           notifsPath,
-          JSON.stringify(notifs.filter((n: any) => n.user_id !== userId), null, 2)
+          JSON.stringify(notifs.filter((n) => n.user_id !== userId), null, 2)
         );
       }
     } catch { /* non-fatal */ }
     try {
       const savedPath = join(process.cwd(), ".ollin-saved-quizzes.json");
       if (existsSync(savedPath)) {
-        const saved = JSON.parse(readFileSync(savedPath, "utf-8"));
+        const saved = JSON.parse(readFileSync(savedPath, "utf-8")) as { user_id?: string }[];
         writeFileSync(
           savedPath,
-          JSON.stringify(saved.filter((s: any) => s.user_id !== userId), null, 2)
+          JSON.stringify(saved.filter((s) => s.user_id !== userId), null, 2)
         );
       }
     } catch { /* non-fatal */ }

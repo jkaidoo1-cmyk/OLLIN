@@ -45,8 +45,22 @@ async function api(path, { method = "GET", body, cookie, local } = {}) {
     body: body ? JSON.stringify(body) : undefined,
   });
   let json = null;
-  try { json = await res.json(); } catch { /* non-JSON */ }
-  return { status: res.status, json, setCookie: res.headers.get("set-cookie") };
+  let status = res.status;
+  try {
+    const type = res.headers.get("content-type") || "";
+    const text = await res.text();
+    if (type.includes("ndjson")) {
+      // Streamed handlers answer with heartbeat lines and one JSON envelope
+      // `{ status, body }`; the HTTP status is always 200.
+      const lastLine = text.trim().split("\n").filter(Boolean).pop();
+      const envelope = JSON.parse(lastLine);
+      status = envelope.status ?? 200;
+      json = envelope.body ?? null;
+    } else if (text) {
+      json = JSON.parse(text);
+    }
+  } catch { /* non-JSON */ }
+  return { status, json, setCookie: res.headers.get("set-cookie") };
 }
 
 function extractCookie(setCookie) {
@@ -63,7 +77,7 @@ async function run() {
   const home = await fetch(`${BASE}/`).then((r) => r.status).catch(() => 0);
   ok("server responds", home === 200, `got ${home}`);
   const backend = await api("/api/backend-status");
-  ok("backend-status endpoint works", backend.status === 200 && backend.json?.backend, JSON.stringify(backend.json));
+  ok("backend-status endpoint works", backend.status === 200 && typeof backend.json?.persistent === "boolean", JSON.stringify(backend.json));
 
   // 2. Auth
   console.log("\nAuth:");

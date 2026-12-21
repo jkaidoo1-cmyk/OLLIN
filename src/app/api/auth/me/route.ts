@@ -2,6 +2,17 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { startMarks, timed, timingHeaders } from "@/lib/timing";
 
+/** The profile fields this endpoint returns. */
+interface UserProfile {
+  id: string;
+  email: string;
+  full_name?: string | null;
+  role: string;
+  program_id?: string | null;
+  current_year?: number | null;
+  current_semester?: number | null;
+}
+
 export async function GET() {
   const marks = startMarks();
   try {
@@ -17,7 +28,7 @@ export async function GET() {
       // signed cookie is deliberately the LAST resort: it carries what the
       // account looked like when it logged in, so trusting it first made a
       // student who changed class year keep seeing the old year's courses.
-      let profile = stored;
+      let profile: UserProfile | undefined = stored;
       if (!profile) {
         try {
           // Service-role client: the custom session cookie is unknown to
@@ -27,12 +38,12 @@ export async function GET() {
           const { createAdminClient } = await import("@/lib/supabase/server");
           const admin = await timed(marks, "client", () => createAdminClient());
           if (admin) {
-            const { data, error } = await timed<any>(marks, "profile", () => admin
+            const { data, error } = await timed(marks, "profile", async () => admin
               .from("profiles")
               .select("id, email, full_name, role, program_id, current_year, current_semester")
               .eq("id", sessionUser.id)
               .single());
-            if (!error && data) profile = data;
+            if (!error && data) profile = data as UserProfile;
           }
         } catch { /* Supabase unreachable — fall back to the cookie */ }
       }
@@ -44,8 +55,8 @@ export async function GET() {
           role: sessionUser.role,
           program_id: sessionUser.program_id ?? null,
           current_year: sessionUser.current_year ?? null,
-          current_semester: (sessionUser as any).current_semester ?? null,
-        } as any;
+          current_semester: sessionUser.current_semester ?? null,
+        };
       }
       return NextResponse.json({
         user: {
@@ -53,9 +64,9 @@ export async function GET() {
           email: sessionUser.email,
           full_name: profile?.full_name || sessionUser.email.split("@")[0],
           role: profile?.role || sessionUser.role || "student",
-          program_id: (profile as any)?.program_id ?? null,
-          current_year: (profile as any)?.current_year ?? 1,
-          current_semester: (profile as any)?.current_semester ?? null,
+          program_id: profile?.program_id ?? null,
+          current_year: profile?.current_year ?? 1,
+          current_semester: profile?.current_semester ?? null,
         },
         local: true,
       }, { headers: timingHeaders(marks) });

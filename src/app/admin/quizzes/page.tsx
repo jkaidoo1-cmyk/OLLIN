@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   getLocalQuestions,
   saveQuizToCourse,
@@ -10,7 +10,8 @@ import {
   getSavedQuizzes,
   type SavedQuiz,
 } from "@/lib/local";
-import { ChevronDown, ChevronUp, BookOpen, Clock, Save, Check, Trash2, Pencil, RefreshCw, Plus } from "lucide-react";
+import { ChevronDown, ChevronUp, BookOpen, Clock, Check, Trash2, Pencil, RefreshCw, Plus } from "lucide-react";
+import type { Course, Question, Quiz } from "@/lib/types";
 import { useConfirm, useToast } from "@/components/ui/toast";
 import { readCache, writeCache } from "@/lib/admin-cache";
 import { fetchListDelta, mergeList } from "@/lib/list-sync";
@@ -18,13 +19,16 @@ import { useCacheAgeLabel } from "@/lib/use-cache-age";
 import { useRefreshSpin } from "@/lib/use-refresh-spin";
 import { isLocalMode } from "@/lib/local";
 
+/** Read the clock through a helper so render code stays pure. */
+const nowMs = () => Date.now();
+
 export default function AdminQuizzesPage() {
   const confirmDialog = useConfirm();
   const toast = useToast();
-  const [quizzes, setQuizzes] = useState<any[]>([]);
+  const [quizzes, setQuizzes] = useState<Quiz[]>([]);
   const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [courses, setCourses] = useState<any[]>([]);
-  const [questionsMap, setQuestionsMap] = useState<Record<string, any[]>>({});
+  const [courses, setCourses] = useState<Course[]>([]);
+  const [questionsMap, setQuestionsMap] = useState<Record<string, Question[]>>({});
   // The quiz ↔ course links, read once per change. Asking the store inside the
   // row render meant one read per quiz per course, which locked the page.
   const [savedLinks, setSavedLinks] = useState<SavedQuiz[]>([]);
@@ -56,23 +60,7 @@ export default function AdminQuizzesPage() {
   const [updatedAt, setUpdatedAt] = useState<number | null>(null);
   const ageLabel = useCacheAgeLabel(updatedAt);
 
-  useEffect(() => {
-    const warmQuizzes = readCache<any>("quizzes");
-    const warmCourses = readCache<any>("courses");
-    if (warmQuizzes && warmCourses) {
-      setQuizzes(warmQuizzes.data);
-      setCourses(warmCourses.data);
-      setUpdatedAt(warmQuizzes.at);
-      // Paint from the cache, then revalidate anyway. Returning here made the
-      // cached list authoritative for the whole tab, so a quiz deleted in the
-      // meantime kept coming back on every reload.
-      void fetchQuizzesAndCourses();
-      return;
-    }
-    void fetchQuizzesAndCourses();
-  }, []);
-
-  const fetchQuizzesAndCourses = async (): Promise<any[] | null> => {
+  const fetchQuizzesAndCourses = useCallback(async (): Promise<Quiz[] | null> => {
     setError("");
     try {
       await syncSavedQuizzesFromServer();
@@ -95,7 +83,7 @@ export default function AdminQuizzesPage() {
         : mergeList(cachedQuizzes?.data ?? [], delta);
 
       // Merge with any local-only (legacy) quizzes, dedupe by id
-      const merged: any[] = [...apiQuizzes];
+      const merged: Quiz[] = [...(apiQuizzes as unknown as Quiz[])];
       for (const cq of getLocalQuizzes()) {
         if (!merged.some((q) => q.id === cq.id)) {
           merged.push(cq);
@@ -103,14 +91,14 @@ export default function AdminQuizzesPage() {
       }
       setQuizzes(merged);
       writeCache("quizzes", merged);
-      setUpdatedAt(Date.now());
+      setUpdatedAt(nowMs());
 
       // Fetch courses
       const resC = await fetch("/api/courses", {
         headers: isLocal ? { "x-local-mode": "true" } : {},
       });
       const dataC = await resC.json();
-      const courseList = dataC.courses || [];
+      const courseList: Course[] = dataC.courses || [];
       setCourses(courseList);
       writeCache("courses", courseList);
       return merged;
@@ -120,12 +108,28 @@ export default function AdminQuizzesPage() {
       setError("We couldn't load the quiz list. Check your connection, then press Refresh.");
       return null;
     }
-  };
+  }, [isLocal]);
+
+  useEffect(() => {
+    const warmQuizzes = readCache<Quiz>("quizzes");
+    const warmCourses = readCache<Course>("courses");
+    queueMicrotask(() => {
+      if (warmQuizzes && warmCourses) {
+        setQuizzes(warmQuizzes.data);
+        setCourses(warmCourses.data);
+        setUpdatedAt(warmQuizzes.at);
+      }
+      // Paint from the cache, then revalidate anyway. Returning here made the
+      // cached list authoritative for the whole tab, so a quiz deleted in the
+      // meantime kept coming back on every reload.
+      void fetchQuizzesAndCourses();
+    });
+  }, [fetchQuizzesAndCourses]);
 
   // Load questions for a quiz from the server file (or local fallback)
   const loadQuestions = async (quizId: string) => {
     if (questionsMap[quizId]) return;
-    let qs: any[] = [];
+    let qs: Question[] = [];
     try {
       const res = await fetch(`/api/quizzes/${quizId}/questions?show_answers=true`, {
         headers: isLocal ? { "x-local-mode": "true" } : {},
@@ -163,7 +167,7 @@ export default function AdminQuizzesPage() {
     setQuizzes([...quizzes]);
   };
 
-  const handleDelete = async (quiz: any) => {
+  const handleDelete = async (quiz: Quiz) => {
     const ok = await confirmDialog({
       title: `Delete "${quiz.title}"?`,
       body: "The quiz and all its questions will be permanently deleted. This cannot be undone.",
@@ -192,7 +196,7 @@ export default function AdminQuizzesPage() {
       // Report success only once a re-read agrees the row is gone. A delete
       // that lied was the whole reason quizzes came back after a reload.
       const fresh = await fetchQuizzesAndCourses();
-      if (fresh && fresh.some((q: any) => q.id === quiz.id)) {
+      if (fresh && fresh.some((q) => q.id === quiz.id)) {
         toast.error("The quiz is still on the server — it wasn't deleted. Please try again.");
         return;
       }
@@ -244,7 +248,7 @@ export default function AdminQuizzesPage() {
         </div>
       ) : (
         <div className="space-y-3">
-          {quizzes.map((quiz: any) => {
+          {quizzes.map((quiz) => {
             const questions = questionsMap[quiz.id] || [];
             const isExpanded = expandedId === quiz.id;
 
@@ -339,7 +343,7 @@ export default function AdminQuizzesPage() {
                       </p>
                     )}
                     <div className="flex flex-wrap gap-2">
-                      {courses.map((course: any) => {
+                      {courses.map((course) => {
                         const saved = savedPairs.has(`${quiz.id}|${course.id}`);
                         return saved ? (
                           <button
@@ -373,7 +377,7 @@ export default function AdminQuizzesPage() {
                       <>
                         <p className="text-xs font-semibold text-[#666] mb-3">Questions</p>
                         <div className="space-y-2">
-                          {questions.slice(0, questionShown).map((q: any, idx: number) => (
+                          {questions.slice(0, questionShown).map((q, idx: number) => (
                             <div key={q.id} className="bg-white border border-[#e0e0e0] rounded p-3">
                               <div className="flex items-start gap-2">
                                 <span className="w-5 h-5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold flex items-center justify-center flex-shrink-0 mt-0.5">

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createQuiz, getUserQuizzes, readServerQuizzes, writeServerQuizzes, readServerQuestions, writeServerQuestions } from "@/lib/data";
+import { createQuiz, readServerQuizzes, writeServerQuizzes, readServerQuestions, writeServerQuestions } from "@/lib/data";
 import { getSessionUser } from "@/lib/session";
 import { isEphemeralHost, isLocalRequest } from "@/lib/server-host";
 import { serverError, userError } from "@/lib/api-errors";
@@ -8,8 +8,6 @@ import { recordAdminAction } from "@/lib/audit";
 import { normalizeFigure, normalizePreamble, isMissingOptionalColumn } from "@/lib/question-figure";
 import { readVisibleQuizzes, stripQuestionData } from "@/lib/quizzes-list";
 import { Quiz, Question } from "@/lib/types";
-import { readFileSync } from "fs";
-import { join } from "path";
 
 // GET — list all quizzes.
 // Field-minimized by default (correct answers/explanations never leave the
@@ -39,7 +37,28 @@ export async function GET(request: NextRequest) {
  * text and no answer key — i.e. a quiz that renders blank AND grades every
  * answer wrong.
  */
-function normalizeQuestionPayload(q: any, idx: number) {
+/** A question as posted by a client, in either spelling of the fields. */
+interface QuestionInput {
+  id?: string;
+  question_text?: string;
+  question?: string;
+  question_type?: string;
+  type?: string;
+  options?: string[] | null;
+  correct_answer?: string;
+  correctAnswer?: string;
+  answer_key?: string;
+  explanation?: string | null;
+  topic?: string | null;
+  difficulty?: string;
+  marks?: number;
+  order_index?: number;
+  created_at?: string;
+  figure?: unknown;
+  preamble?: unknown;
+}
+
+function normalizeQuestionPayload(q: QuestionInput, idx: number) {
   return {
     question_text: String(q.question_text ?? q.question ?? "").trim(),
     question_type: (q.question_type ?? q.type ?? "multiple_choice") as Question["question_type"],
@@ -150,7 +169,7 @@ export async function POST(request: NextRequest) {
       // Exam extraction carries the exact option text as answer_key —
       // preserve it so grading and the post-quiz answer key stay intact.
       const serverQuestions: Question[] = (body.questions || []).map(
-        (q: any, idx: number) => ({
+        (q: QuestionInput, idx: number) => ({
           id: q.id || `q-${Date.now()}-${idx}`,
           quiz_id: quiz.id,
           question_text: q.question_text || q.question,
@@ -269,7 +288,7 @@ export async function POST(request: NextRequest) {
             : null;
 
         const storeQuestions = async (quizId: string): Promise<number> => {
-          const questionInserts = questions.map((q: any, idx: number) => ({
+          const questionInserts = questions.map((q: QuestionInput, idx: number) => ({
             quiz_id: quizId,
             ...normalizeQuestionPayload(q, idx),
           }));
@@ -280,7 +299,7 @@ export async function POST(request: NextRequest) {
             console.warn("[quizzes] questions.figure/preamble column missing — run the SQL in supabase/");
             ({ error: qError } = await admin
               .from("questions")
-              .insert(questionInserts.map(({ figure: _figure, preamble: _preamble, ...rest }) => rest)));
+              .insert(questionInserts.map(({ figure, preamble, ...rest }) => { void figure; void preamble; return rest; })));
           }
           if (qError) throw qError;
           return questionInserts.length;
@@ -425,7 +444,7 @@ export async function POST(request: NextRequest) {
 
       if (questions && questions.length > 0) {
         // Exam extraction carries the exact option text as answer_key.
-        const serverQuestions: Question[] = questions.map((q: any, idx: number) => ({
+        const serverQuestions: Question[] = questions.map((q: QuestionInput, idx: number) => ({
           id: q.id || `q-${Date.now()}-${idx}`,
           quiz_id: quiz.id,
           ...normalizeQuestionPayload(q, idx),

@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Plus, Loader2, Trash2, GraduationCap, Save, X, Pen, AlertCircle, RefreshCw } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { Plus, Trash2, GraduationCap, Save, Pen, AlertCircle, RefreshCw } from "lucide-react";
 import { Program } from "@/lib/types";
 import { clearStaleAdminSession } from "@/lib/admin";
 import { statusMessage } from "@/lib/client-errors";
@@ -12,6 +12,9 @@ import { useCacheAgeLabel } from "@/lib/use-cache-age";
 import { useRefreshSpin } from "@/lib/use-refresh-spin";
 import { isLocalMode } from "@/lib/local";
 import { usePendingAction } from "@/lib/use-pending-action";
+
+/** Read the clock through a helper so render code stays pure. */
+const nowMs = () => Date.now();
 
 /** True when the server rejected the admin session itself. */
 function isAuthError(msg: string): boolean {
@@ -52,7 +55,6 @@ export default function AdminProgramsPage() {
   const [loadError, setLoadError] = useState("");
 
   const [pending, setPending] = useState<PendingAction[]>([]);
-  const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
   const [editing, setEditing] = useState<EditState | null>(null);
 
@@ -65,18 +67,7 @@ export default function AdminProgramsPage() {
   const [updatedAt, setUpdatedAt] = useState<number | null>(null);
   const ageLabel = useCacheAgeLabel(updatedAt);
 
-  useEffect(() => {
-    const warm = readCache<Program>("programs");
-    if (warm) {
-      setPrograms(warm.data);
-      setUpdatedAt(warm.at);
-      setLoading(false);
-      return;
-    }
-    void fetchPrograms();
-  }, []);
-
-  const fetchPrograms = async () => {
+  const fetchPrograms = useCallback(async () => {
     setLoading(true);
     setLoadError("");
     try {
@@ -88,7 +79,7 @@ export default function AdminProgramsPage() {
       const list = data.programs || [];
       setPrograms(list);
       writeCache("programs", list);
-      setUpdatedAt(Date.now());
+      setUpdatedAt(nowMs());
     } catch (err) {
       // Never let a failed load look like an empty table: "No programs yet"
       // after a refresh reads as "the program I added is gone".
@@ -96,7 +87,20 @@ export default function AdminProgramsPage() {
         err instanceof Error ? `Could not load programs: ${err.message}` : "Could not load programs."
       );
     } finally { setLoading(false); }
-  };
+  }, [isLocal]);
+
+  useEffect(() => {
+    const warm = readCache<Program>("programs");
+    queueMicrotask(() => {
+      if (warm) {
+        setPrograms(warm.data);
+        setUpdatedAt(warm.at);
+        setLoading(false);
+        return;
+      }
+      void fetchPrograms();
+    });
+  }, [fetchPrograms]);
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
@@ -121,7 +125,7 @@ export default function AdminProgramsPage() {
     if (!createLock.begin()) return;
 
     const newProgram: Program = {
-      id: `pending-${Date.now()}`,
+      id: `pending-${nowMs()}`,
       code: formCode,
       name: formName,
       department: formDept || null,
@@ -214,31 +218,6 @@ export default function AdminProgramsPage() {
       await fetchPrograms();
     }
   };
-
-  const handleSave = async () => {
-    setSaving(true);
-    setSaveError("");
-    try {
-      // Retry path: anything that failed to write is still pending.
-      for (const action of pending) await applyAction(action);
-      setPending([]);
-    } catch (err) {
-      reportSaveError(err);
-    } finally {
-      await fetchPrograms();
-      setSaving(false);
-    }
-  };
-
-  const displayPrograms = (() => {
-    let result = [...programs];
-    for (const action of pending) {
-      if (action.type === "add") result.push(action.program);
-      else if (action.type === "update") result = result.map((p) => (p.id === action.program.id ? action.program : p));
-      else if (action.type === "delete") result = result.filter((p) => p.id !== action.programId);
-    }
-    return result;
-  })();
 
   return (
     <div className="pb-24">

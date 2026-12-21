@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionAdmin } from "@/lib/session";
 import { readServerAttempts, writeServerAttempts } from "@/lib/data";
+import type { QuizAttempt } from "@/lib/types";
 
 /**
  * Admin maintenance: abandoned in_progress attempts.
@@ -17,7 +18,10 @@ import { readServerAttempts, writeServerAttempts } from "@/lib/data";
 
 const STALE_AFTER_MS = 24 * 60 * 60 * 1000; // one day
 
-function findStale(attempts: any[], now = Date.now()) {
+/** File-mode rows may also carry a created_at timestamp. */
+type AttemptRow = QuizAttempt & { created_at?: string | null };
+
+function findStale(attempts: AttemptRow[], now = Date.now()) {
   return attempts.filter(
     (a) =>
       a.status === "in_progress" &&
@@ -37,11 +41,11 @@ export async function GET(request: NextRequest) {
   try {
     const attempts = readServerAttempts();
     const stale = findStale(attempts);
-    const inProgress = attempts.filter((a: any) => a.status === "in_progress");
+    const inProgress = attempts.filter((a) => a.status === "in_progress");
     return NextResponse.json({
       stale_count: stale.length,
       in_progress_count: inProgress.length,
-      stale: stale.map((a: any) => ({
+      stale: stale.map((a) => ({
         id: a.id,
         quiz_id: a.quiz_id,
         participant_name: a.participant_name,
@@ -68,8 +72,8 @@ export async function DELETE(request: NextRequest) {
     if (!stale.length) {
       return NextResponse.json({ removed: 0, remaining_attempts: attempts.length });
     }
-    const staleIds = new Set(stale.map((a: any) => a.id));
-    const kept = attempts.filter((a: any) => !staleIds.has(a.id));
+    const staleIds = new Set(stale.map((a) => a.id));
+    const kept = attempts.filter((a) => !staleIds.has(a.id));
     writeServerAttempts(kept);
     return NextResponse.json({
       removed: stale.length,

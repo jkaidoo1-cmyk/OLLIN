@@ -2,6 +2,7 @@
 
 import { isLocalMode, getLocalUser, getLocalUsers, disableLocalMode } from "./local";
 import { ADMIN_EMAIL } from "./local-constants";
+import type { Quiz } from "./types";
 
 export interface AdminUser {
   id: string;
@@ -38,7 +39,7 @@ export function isAdmin(): boolean {
 export function clearStaleAdminSession(): void {
   if (typeof window === "undefined") return;
   if (isLocalMode()) disableLocalMode();
-  window.location.href = "/login?expired=1";
+  window.location.replace(new URL("/login?expired=1", window.location.origin).toString());
 }
 
 export function getAdminUser(): AdminUser | null {
@@ -73,8 +74,8 @@ export function getAdminStats(): AdminStats {
     try {
       const stored = localStorage.getItem("ollin_local_attempts");
       if (stored) {
-        const allAttempts = JSON.parse(stored);
-        totalAttempts += allAttempts.filter((a: any) => a.quiz_id === quiz.id).length;
+        const allAttempts: { quiz_id?: string }[] = JSON.parse(stored);
+        totalAttempts += allAttempts.filter((a) => a.quiz_id === quiz.id).length;
       }
     } catch { /* ignore */ }
   }
@@ -82,7 +83,7 @@ export function getAdminStats(): AdminStats {
     totalUsers: users.length,
     totalQuizzes: quizzes.length,
     totalAttempts,
-    publishedQuizzes: quizzes.filter((q: any) => q.status === "published").length,
+    publishedQuizzes: quizzes.filter((q: Quiz) => q.status === "published").length,
   };
 }
 
@@ -95,7 +96,7 @@ export function getAllQuizzes() {
   if (typeof window === "undefined") return [];
   try {
     const stored = localStorage.getItem("ollin_local_quizzes");
-    return stored ? JSON.parse(stored) : [];
+    return (stored ? JSON.parse(stored) : []) as Quiz[];
   } catch {
     return [];
   }

@@ -38,7 +38,7 @@ export default function SupportPage() {
   useEffect(() => {
     // Students who came from the dashboard go back there.
     if (new URLSearchParams(window.location.search).get("from") === "dashboard") {
-      setBack({ href: "/dashboard", label: "Back to dashboard" });
+      queueMicrotask(() => setBack({ href: "/dashboard", label: "Back to dashboard" }));
     }
     // Prefill identity for logged-in senders (the API trusts the session anyway;
     // this just shows them who they're sending as and hides redundant fields).

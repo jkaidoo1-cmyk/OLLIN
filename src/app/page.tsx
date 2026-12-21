@@ -33,12 +33,6 @@ export default function Home() {
           </Link>
 
           <div className="flex items-center gap-3">
-            <Link href="/join" className="hidden md:inline text-sm font-semibold text-[var(--ink-soft)] hover:text-[var(--ink)] no-underline">
-              Join a quiz
-            </Link>
-            <Link href="/support" className="hidden md:inline text-sm font-semibold text-[var(--ink-soft)] hover:text-[var(--ink)] no-underline">
-              Help &amp; support
-            </Link>
             <Link href={authed ? "/dashboard" : "/login"} className="btn-primary text-sm whitespace-nowrap">
               {authed ? "Dashboard" : "Log in"}
             </Link>

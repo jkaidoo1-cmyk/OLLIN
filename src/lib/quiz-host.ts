@@ -12,12 +12,14 @@
  * the profile that owns the same email, falling back to an existing admin
  * profile, so the quiz is attributed to a real user instead of failing.
  */
+import type { SupabaseClient } from "@supabase/supabase-js";
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function resolveQuizHostId(
   // Admin (service-role) client; typed loosely to avoid pulling Supabase types
   // into every caller.
-  admin: any,
+  admin: SupabaseClient,
   session: { id: string; email?: string | null } | null
 ): Promise<string | null> {
   if (!session) return null;

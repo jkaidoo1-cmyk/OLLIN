@@ -134,7 +134,8 @@ export function serverGetLocalQuestions(quizId: string): Question[] {
   return LOCAL_QUESTIONS.filter((q) => q.quiz_id === quizId);
 }
 
-export function serverGetLocalAttempts(_quizId: string): QuizAttempt[] {
+export function serverGetLocalAttempts(quizId: string): QuizAttempt[] {
+  void quizId;
   return [];
 }
 
@@ -142,7 +143,8 @@ export function serverGetLocalCourses(): Course[] {
   return LOCAL_COURSES;
 }
 
-export function serverGetLocalCourseById(_id: string): Course | undefined {
+export function serverGetLocalCourseById(id: string): Course | undefined {
+  void id;
   return undefined;
 }
 
@@ -150,6 +152,7 @@ export function serverGetLocalPrograms(): Program[] {
   return LOCAL_PROGRAMS;
 }
 
-export function serverGetLocalProgramById(_id: string): Program | undefined {
+export function serverGetLocalProgramById(id: string): Program | undefined {
+  void id;
   return undefined;
 }

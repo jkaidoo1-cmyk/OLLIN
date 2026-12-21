@@ -1,12 +1,14 @@
 "use client";
 
+import type { SupabaseClient } from "@supabase/supabase-js";
+
 // Supabase browser client.
 // Returns null when env vars are not configured — all callers must guard.
 // When env vars ARE set, lazily creates a singleton client.
 
-let _client: any = null;
+let _client: SupabaseClient | null = null;
 
-export function createClient(): any {
+export function createClient(): SupabaseClient | null {
   if (typeof window === "undefined") return null;
 
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;

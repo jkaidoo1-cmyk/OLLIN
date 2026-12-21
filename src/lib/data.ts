@@ -105,11 +105,6 @@ function checkLocal(local?: boolean): boolean {
   return isLocalMode();
 }
 
-async function getSupabase() {
-  const { createClient } = await import("@/lib/supabase/client");
-  return createClient();
-}
-
 async function getServerSupabase() {
   const { createClient } = await import("@/lib/supabase/server");
   const client = await createClient();
@@ -213,7 +208,6 @@ export async function createQuiz(
 
   // Try Supabase first
   let quiz: Quiz | null = null;
-  let quizError: Error | null = null;
   let supabaseClient: Awaited<ReturnType<typeof getServerSupabase>> | null = null;
   try {
     supabaseClient = await getServerSupabase();
@@ -241,9 +235,7 @@ export async function createQuiz(
 
     if (error) throw error;
     quiz = data;
-  } catch (err) {
-    quizError = err instanceof Error ? err : new Error(String(err));
-  }
+  } catch { /* Supabase failed — the file fallback below handles it */ }
 
   // Insert questions if we got a quiz from Supabase
   if (quiz && supabaseClient && input.questions.length > 0) {
@@ -263,15 +255,10 @@ export async function createQuiz(
         preamble: (q as { preamble?: string | null }).preamble ?? null,
       }));
 
-      const { error: qError } = await supabaseClient
+      await supabaseClient
         .from("questions")
         .insert(questionInserts);
-      if (qError) {
-        quizError = qError instanceof Error ? qError : new Error(String(qError));
-      }
-    } catch (err) {
-      quizError = err instanceof Error ? err : new Error(String(err));
-    }
+    } catch { /* question insert failed — the quiz itself is saved */ }
   }
 
   // If Supabase failed at any point, fall back to local file
@@ -368,7 +355,7 @@ export async function getQuizByCode(
     // Exact match failed — fall back to a normalized comparison client-side.
     const { data: all } = await supabase.from("quizzes").select("*");
     const match = (all || []).find(
-      (q: any) => (q.share_code || "").replace(/[^A-Za-z0-9]/g, "").toUpperCase() === norm
+      (q) => (q.share_code || "").replace(/[^A-Za-z0-9]/g, "").toUpperCase() === norm
     );
     if (match) return match;
   }
@@ -599,11 +586,6 @@ export async function startAttempt(
   return data;
 }
 
-/** Case-insensitive, whitespace-trimmed answer comparison. */
-function normalizeAnswer(v: string): string {
-  return String(v ?? "").trim().toLowerCase();
-}
-
 /** Resolve which quiz an attempt belongs to (for grading + window checks). */
 export async function getAttemptQuizId(attemptId: string, local?: boolean): Promise<string | null> {
   if (checkLocal(local)) {
@@ -741,7 +723,7 @@ export async function submitAttempt(
 
   // Save all answers (graded server-side)
   if (graded && graded.length > 0) {
-    const answerInserts = graded.map((a: any) => ({
+    const answerInserts = graded.map((a) => ({
       attempt_id: attemptId,
       question_id: a.question_id,
       selected_answer: a.selected_answer,
@@ -763,9 +745,9 @@ export async function submitAttempt(
     meta?.time_taken_seconds ??
     (startedMs ? Math.max(0, Math.round((Date.now() - startedMs) / 1000)) : null);
 
-  const correct = graded.filter((a: any) => a.is_correct).length;
+  const correct = graded.filter((a) => a.is_correct).length;
   const total = graded.length;
-  const marksEarned = graded.reduce((s: number, a: any) => s + a.marks_awarded, 0);
+  const marksEarned = graded.reduce((s, a) => s + a.marks_awarded, 0);
 
   const { data, error } = await supabase
     .from("quiz_attempts")
@@ -904,8 +886,8 @@ export async function updateProgram(
       // Server-side file update
       const path = join(process.cwd(), ".ollin-programs.json");
       if (existsSync(path)) {
-        const programs = JSON.parse(readFileSync(path, "utf-8"));
-        const idx = programs.findIndex((p: any) => p.id === input.id);
+        const programs = JSON.parse(readFileSync(path, "utf-8")) as Program[];
+        const idx = programs.findIndex((p) => p.id === input.id);
         if (idx >= 0) {
           if (input.code) programs[idx].code = input.code;
           if (input.name) programs[idx].name = input.name;
@@ -1073,8 +1055,8 @@ export async function updateCourse(
     if (isServer) {
       const path = join(process.cwd(), ".ollin-courses.json");
       if (existsSync(path)) {
-        const courses = JSON.parse(readFileSync(path, "utf-8"));
-        const idx = courses.findIndex((c: any) => c.id === input.id);
+        const courses = JSON.parse(readFileSync(path, "utf-8")) as Course[];
+        const idx = courses.findIndex((c) => c.id === input.id);
         if (idx >= 0) {
           if (input.code) courses[idx].code = input.code;
           if (input.name) courses[idx].name = input.name;

@@ -87,8 +87,10 @@ export default function MyAttemptsPage() {
 
   useEffect(() => {
     if (warmLoading) return;
-    setAttempts(warmed || []);
-    setLoading(false);
+    queueMicrotask(() => {
+      setAttempts(warmed || []);
+      setLoading(false);
+    });
   }, [warmed, warmLoading]);
 
   const loadReview = async (attempt: MyAttempt) => {

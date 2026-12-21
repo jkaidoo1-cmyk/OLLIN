@@ -13,8 +13,6 @@ import { Plus, ArrowRight, ArrowUpRight, ClipboardList } from "lucide-react";
 
 const statDot = ["#1f9d63", "#3b6fd4", "#e9a13b", "#1f9d63"];
 
-const UUID_RE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 /**
  * Attempts for a whole dashboard in one request.
  *
@@ -89,7 +87,7 @@ export default function DashboardPage() {
     try {
       // The layout asks the same question on mount; the warm cache means this
       // resolves without a second round trip.
-      const data = await warmResource<{ ok: boolean; user?: any }>("me", async () => {
+      const data = await warmResource<{ ok: boolean; user?: { id: string; email?: string | null; full_name?: string | null } }>("me", async () => {
         const res = await fetch("/api/auth/me");
         const body = await res.json().catch(() => ({}));
         return { ok: res.ok, ...body };

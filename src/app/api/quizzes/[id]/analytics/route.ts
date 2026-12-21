@@ -3,6 +3,22 @@ import { getSessionUser } from "@/lib/session";
 import { serverError } from "@/lib/api-errors";
 import { analyseItems } from "@/lib/item-analytics";
 import { normalizeFigure, normalizePreamble } from "@/lib/question-figure";
+import type { Question } from "@/lib/types";
+
+/** One graded answer linked to an attempt. */
+interface AnalyticsAnswer {
+  question_id: string;
+  selected_answer: string | null;
+  is_correct: boolean | null;
+}
+
+/** Attempt rows as read from either store, with answers inline or linked. */
+interface AnalyticsAttempt {
+  id?: string;
+  score_percentage?: number | null;
+  answers?: Record<string, string | null> | null;
+  attempt_answers?: AnalyticsAnswer[] | null;
+}
 
 /**
  * GET /api/quizzes/[id]/analytics — per-item diagnosis for one quiz.
@@ -24,8 +40,8 @@ export async function GET(
     }
 
     let hostId: string | null = null;
-    let questions: any[] = [];
-    const attempts: any[] = [];
+    let questions: Question[] = [];
+    const attempts: AnalyticsAttempt[] = [];
 
     try {
       const { createAdminClient } = await import("@/lib/supabase/server");
@@ -50,17 +66,17 @@ export async function GET(
           .select("id, score_percentage, status")
           .eq("quiz_id", quizId)
           .eq("status", "completed");
-        const ids = (attemptRows ?? []).map((a: any) => a.id);
-        const byAttempt = new Map<string, any[]>();
+        const ids = (attemptRows ?? []).map((a) => a.id);
+        const byAttempt = new Map<string, AnalyticsAnswer[]>();
         if (ids.length) {
           const { data: answers } = await admin
             .from("attempt_answers")
             .select("attempt_id, question_id, selected_answer, is_correct")
             .in("attempt_id", ids);
           for (const row of answers ?? []) {
-            const list = byAttempt.get((row as any).attempt_id) ?? [];
+            const list = byAttempt.get(row.attempt_id) ?? [];
             list.push(row);
-            byAttempt.set((row as any).attempt_id, list);
+            byAttempt.set(row.attempt_id, list);
           }
         }
         for (const a of attemptRows ?? []) {
@@ -74,14 +90,14 @@ export async function GET(
     // File-store quizzes and their attempts carry the selections inline.
     if (!hostId || questions.length === 0) {
       const { readServerQuizzes, readServerAttempts } = await import("@/lib/data");
-      const fileQuizzes = readServerQuizzes() as any[];
+      const fileQuizzes = readServerQuizzes();
       const fileQuiz = fileQuizzes.find((q) => q.id === quizId);
       if (fileQuiz) hostId = hostId ?? fileQuiz.host_id;
       if (questions.length === 0) {
         const { getQuizQuestions } = await import("@/lib/data");
-        questions = (await getQuizQuestions(quizId, true)) as any[];
+        questions = await getQuizQuestions(quizId, true);
       }
-      const fileAttempts = (readServerAttempts() as any[]).filter(
+      const fileAttempts = readServerAttempts().filter(
         (a) => a.quiz_id === quizId && a.status === "completed"
       );
       const seen = new Set(attempts.map((a) => a.id));

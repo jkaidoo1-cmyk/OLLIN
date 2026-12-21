@@ -127,7 +127,7 @@ export async function POST(request: NextRequest) {
 
     const result: BulkResult = { created: [], skipped: [] };
     const users = readLocalUsers();
-    const takenEmails = new Set(users.map((u: any) => String(u.email).toLowerCase()));
+    const takenEmails = new Set(users.map((u) => String(u.email).toLowerCase()));
     let mutated = false;
 
     for (const row of rows) {

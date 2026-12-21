@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { AtSign, ChevronDown, ChevronRight, Download, Eye, EyeOff, GraduationCap, KeyRound, LifeBuoy, Loader2, LogOut, UserRound } from "lucide-react";
 import { BrandSpinner } from "@/components/Logo";
 import { useToast } from "@/components/ui/toast";
@@ -129,8 +129,10 @@ export default function ProfilePage() {
     // Show the profile from the last visit at once; the fetch refreshes it.
     const cached = getResource<Me>("profile");
     if (cached) {
-      setMe(cached.data);
-      setLoading(false);
+      queueMicrotask(() => {
+        setMe(cached.data);
+        setLoading(false);
+      });
     }
     (async () => {
       try {
@@ -174,7 +176,8 @@ export default function ProfilePage() {
         const res = await fetch("/api/programs");
         if (!res.ok) return;
         const data = await res.json();
-        const match = (data.programs || []).find((p: any) => p?.id === programId);
+        const programs = (data.programs || []) as Array<{ id?: string; name?: string; code?: string }>;
+        const match = programs.find((p) => p?.id === programId);
         if (!cancelled && match) setProgramName(match.name || match.code || null);
       } catch { /* the banner keeps its neutral label */ }
     })();

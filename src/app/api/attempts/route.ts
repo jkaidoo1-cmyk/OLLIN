@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { readServerAttempts, writeServerAttempts } from "@/lib/data";
 import { getSessionUser, type SessionUser } from "@/lib/session";
-import { getClientIp, checkThrottle } from "@/lib/rate-limit";
+import { checkThrottle } from "@/lib/rate-limit";
 import { serverError, userError } from "@/lib/api-errors";
 import { isEphemeralHost, isLocalRequest } from "@/lib/server-host";
 import { dbQuizId } from "@/lib/db-quiz-id";
@@ -170,8 +170,8 @@ export async function GET(request: NextRequest) {
         return userError("auth_required");
       }
       const myAttempts = allAttempts
-        .filter((a: any) => a.participant_email === session.email)
-        .sort((a: any, b: any) =>
+        .filter((a) => a.participant_email === session.email)
+        .sort((a, b) =>
           String(b.completed_at || b.started_at || "").localeCompare(String(a.completed_at || a.started_at || ""))
         )
         .slice(0, limit);
@@ -202,7 +202,7 @@ export async function GET(request: NextRequest) {
       }
       const batch = allAttempts
         .filter((a) => quizIds.includes(a.quiz_id))
-        .sort((a: any, b: any) =>
+        .sort((a, b) =>
           String(b.completed_at || b.started_at || "").localeCompare(String(a.completed_at || a.started_at || ""))
         )
         .slice(0, limit);
@@ -216,7 +216,7 @@ export async function GET(request: NextRequest) {
               return userError("forbidden");
     }
     return NextResponse.json({ attempts: allAttempts.slice(0, limit) });
-  } catch (error) {
+  } catch {
     return NextResponse.json(
       { error: "Failed to fetch attempts" },
       { status: 500 }
@@ -288,7 +288,7 @@ export async function POST(request: NextRequest) {
       const quiz = readServerQuizzes().find((q) => q.id === safeQuizId);
       const allowed = Math.max(1, Number(quiz?.max_attempts) || 1);
       const completed = readServerAttempts().filter(
-        (a: any) =>
+        (a) =>
           a.quiz_id === safeQuizId &&
           a.participant_email === participantEmail &&
           a.status === "completed"
@@ -317,7 +317,7 @@ export async function POST(request: NextRequest) {
     if (status === "in_progress") {
       const attemptsNow = readServerAttempts();
       const resumable = attemptsNow.find(
-        (a: any) =>
+        (a) =>
           a.quiz_id === safeQuizId &&
           a.status === "in_progress" &&
           (participantEmail

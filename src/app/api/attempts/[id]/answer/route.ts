@@ -109,8 +109,8 @@ export async function POST(
     // Server-derived correctness — the SAME comparison the submit route uses,
     // so autosave feedback can't disagree with the final score (a stored
     // answer key in option-text form used to look wrong here).
-    let questions = (await getQuizQuestions(attempt.quiz_id, local)) as any[];
-    if (questions.length === 0) questions = (await getQuizQuestions(attempt.quiz_id, true)) as any[];
+    let questions = await getQuizQuestions(attempt.quiz_id, local);
+    if (questions.length === 0) questions = await getQuizQuestions(attempt.quiz_id, true);
     const q = questions.find((qq) => qq.id === questionId);
     const options = Array.isArray(q?.options) ? (q.options as unknown[]).map(String) : [];
     const isCorrect = !!q && isAnswerCorrect(selected, String(q.correct_answer ?? ""), options);

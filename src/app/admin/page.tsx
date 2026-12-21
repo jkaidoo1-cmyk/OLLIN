@@ -1,44 +1,54 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Users, BookOpen, CheckCircle, BarChart3, LifeBuoy, Eraser } from "lucide-react";
+import type { Quiz } from "@/lib/types";
 import { useConfirm, useToast } from "@/components/ui/toast";
 import { isLocalMode } from "@/lib/local";
 import { getResource, putResource } from "@/lib/prefetch";
 
+/** Overview row types, matching what the admin APIs return. */
+interface OverviewStats {
+  totalUsers: number;
+  totalQuizzes: number;
+  totalAttempts: number;
+  publishedQuizzes: number;
+}
+
+interface OverviewUser {
+  id: string;
+  full_name?: string | null;
+  email?: string | null;
+  role?: string;
+}
+
+interface SupportMessage {
+  id: string;
+  title: string;
+  message: string;
+  read?: boolean;
+  created_at: string;
+  sender_id?: string | null;
+  sender_email?: string | null;
+}
+
+interface StaleAttemptRow {
+  id: string;
+  participant_name?: string | null;
+  started_at?: string | null;
+}
+
 export default function AdminOverviewPage() {
-  const confirmDialog = useConfirm();
-  const toast = useToast();
-  const [stats, setStats] = useState({ totalUsers: 0, totalQuizzes: 0, totalAttempts: 0, publishedQuizzes: 0 });
-  const [recentUsers, setRecentUsers] = useState<any[]>([]);
-  const [recentQuizzes, setRecentQuizzes] = useState<any[]>([]);
-  const [supportMsgs, setSupportMsgs] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [stats, setStats] = useState<OverviewStats>({ totalUsers: 0, totalQuizzes: 0, totalAttempts: 0, publishedQuizzes: 0 });
+  const [recentUsers, setRecentUsers] = useState<OverviewUser[]>([]);
+  const [recentQuizzes, setRecentQuizzes] = useState<Quiz[]>([]);
+  const [supportMsgs, setSupportMsgs] = useState<SupportMessage[]>([]);
 
   // Loopback-only; on a deployed origin the file store is per-instance, so
   // admin reads there must use the database.
   const isLocal = isLocalMode();
 
-  useEffect(() => {
-    // Paint the last overview at once; the fetch below refreshes it.
-    const cached = getResource<{
-      stats: typeof stats;
-      recentUsers: any[];
-      recentQuizzes: any[];
-      supportMsgs: any[];
-    }>("admin-overview");
-    if (cached) {
-      setStats(cached.data.stats);
-      setRecentUsers(cached.data.recentUsers);
-      setRecentQuizzes(cached.data.recentQuizzes);
-      setSupportMsgs(cached.data.supportMsgs);
-      setLoading(false);
-    }
-    fetchOverview();
-  }, []);
-
-  const fetchOverview = async () => {
-    setLoading(true);
+  const fetchOverview = useCallback(async () => {
     try {
       const fetchHeaders: Record<string, string> = isLocal ? { "x-local-mode": "true" } : {};
 
@@ -55,14 +65,14 @@ export default function AdminOverviewPage() {
       const apiQuizzes = quizzesData.quizzes || [];
 
       // Also get client-side quizzes from localStorage
-      let clientQuizzes: any[] = [];
+      let clientQuizzes: Quiz[] = [];
       try {
         const stored = localStorage.getItem("ollin_local_quizzes");
         clientQuizzes = stored ? JSON.parse(stored) : [];
       } catch { /* ignore */ }
 
       // Merge: deduplicate by id
-      const quizzes = [...apiQuizzes];
+      const quizzes: Quiz[] = [...apiQuizzes];
       for (const cq of clientQuizzes) {
         if (!quizzes.some((q) => q.id === cq.id)) {
           quizzes.push(cq);
@@ -85,18 +95,18 @@ export default function AdminOverviewPage() {
         totalUsers: users.length,
         totalQuizzes: quizzes.length,
         totalAttempts,
-        publishedQuizzes: quizzes.filter((q: any) => q.status === "published").length,
+        publishedQuizzes: quizzes.filter((q) => q.status === "published").length,
       });
       setRecentUsers(users.slice(0, 5));
       setRecentQuizzes(quizzes.slice(0, 5));
 
       // Support requests — system notifications addressed to admins
-      let support: any[] = [];
+      let support: SupportMessage[] = [];
       try {
         const supRes = await fetch("/api/notifications");
         if (supRes.ok) {
           const supData = await supRes.json();
-          support = (supData.notifications || []).filter((n: any) => n.title?.startsWith("Support:"));
+          support = (supData.notifications || []).filter((n: SupportMessage) => n.title?.startsWith("Support:"));
           setSupportMsgs(support);
         }
       } catch { /* ignore */ }
@@ -106,16 +116,33 @@ export default function AdminOverviewPage() {
           totalUsers: users.length,
           totalQuizzes: quizzes.length,
           totalAttempts,
-          publishedQuizzes: quizzes.filter((q: any) => q.status === "published").length,
+          publishedQuizzes: quizzes.filter((q) => q.status === "published").length,
         },
         recentUsers: users.slice(0, 5),
         recentQuizzes: quizzes.slice(0, 5),
         supportMsgs: support,
       });
-    } catch { /* ignore */ } finally {
-      setLoading(false);
-    }
-  };
+    } catch { /* ignore */ }
+  }, [isLocal]);
+
+  useEffect(() => {
+    // Paint the last overview at once; the fetch below refreshes it.
+    const cached = getResource<{
+      stats: OverviewStats;
+      recentUsers: OverviewUser[];
+      recentQuizzes: Quiz[];
+      supportMsgs: SupportMessage[];
+    }>("admin-overview");
+    queueMicrotask(() => {
+      if (cached) {
+        setStats(cached.data.stats);
+        setRecentUsers(cached.data.recentUsers);
+        setRecentQuizzes(cached.data.recentQuizzes);
+        setSupportMsgs(cached.data.supportMsgs);
+      }
+      void fetchOverview();
+    });
+  }, [fetchOverview]);
 
   return (
     <div>
@@ -146,7 +173,7 @@ export default function AdminOverviewPage() {
             <h2 className="text-sm font-semibold text-[#333]">Recent users</h2>
           </div>
           <div className="divide-y divide-[#e0e0e0]">
-            {recentUsers.map((user: any) => (
+            {recentUsers.map((user) => (
               <div key={user.id} className="px-4 py-3 flex items-center justify-between">
                 <div>
                   <p className="text-sm font-medium text-[#333]">{user.full_name}</p>
@@ -166,7 +193,7 @@ export default function AdminOverviewPage() {
             <h2 className="text-sm font-semibold text-[#333]">Recent quizzes</h2>
           </div>
           <div className="divide-y divide-[#e0e0e0]">
-            {recentQuizzes.map((quiz: any) => (
+            {recentQuizzes.map((quiz) => (
               <div key={quiz.id} className="px-4 py-3 flex items-center justify-between">
                 <div>
                   <p className="text-sm font-medium text-[#333]">{quiz.title}</p>
@@ -188,15 +215,15 @@ export default function AdminOverviewPage() {
             <LifeBuoy className="w-4 h-4 text-green-600" />
             <h2 className="text-sm font-semibold text-[#333]">Support requests</h2>
           </div>
-          {supportMsgs.some((n: any) => !n.read) && (
-            <span className="badge badge-warning">{supportMsgs.filter((n: any) => !n.read).length} new</span>
+          {supportMsgs.some((n) => !n.read) && (
+            <span className="badge badge-warning">{supportMsgs.filter((n) => !n.read).length} new</span>
           )}
         </div>
         {supportMsgs.length === 0 ? (
           <div className="px-4 py-6 text-sm text-[#999]">No support messages yet.</div>
         ) : (
           <div className="divide-y divide-[#e0e0e0]">
-            {supportMsgs.slice(0, 6).map((n: any) => (
+            {supportMsgs.slice(0, 6).map((n) => (
               <SupportMessageCard key={n.id} msg={n} onReplied={fetchOverview} />
             ))}
           </div>
@@ -219,7 +246,7 @@ function AttemptsCleanupCard({ onPurged }: { onPurged: () => void }) {
   const confirmDialog = useConfirm();
   const toast = useToast();
   const [staleCount, setStaleCount] = useState<number | null>(null);
-  const [staleRows, setStaleRows] = useState<any[]>([]);
+  const [staleRows, setStaleRows] = useState<StaleAttemptRow[]>([]);
   const [busy, setBusy] = useState(false);
 
   const load = () => {
@@ -303,7 +330,7 @@ function AttemptsCleanupCard({ onPurged }: { onPurged: () => void }) {
 }
 
 /** One support message with an inline reply box (admin overview). */
-function SupportMessageCard({ msg, onReplied }: { msg: any; onReplied: () => void }) {
+function SupportMessageCard({ msg, onReplied }: { msg: SupportMessage; onReplied: () => void }) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);

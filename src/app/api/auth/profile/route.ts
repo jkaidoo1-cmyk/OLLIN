@@ -48,13 +48,12 @@ export async function PATCH(request: NextRequest) {
     }
 
     // Try Supabase first (user may be a Supabase-created account)
-    let supabaseOk = false;
     try {
       const { createAdminClient } = await import("@/lib/supabase/server");
       const admin = await createAdminClient();
       if (admin) {
         // Verify current password against Supabase auth
-        const { data: signInData, error: signInError } = await admin.auth.signInWithPassword({
+        const { error: signInError } = await admin.auth.signInWithPassword({
           email: session.email,
           password: String(body.current_password),
         });
@@ -66,7 +65,6 @@ export async function PATCH(request: NextRequest) {
             password: newPassword,
           });
           if (!updateError) {
-            supabaseOk = true;
             return NextResponse.json({ message: "Password updated" });
           }
         }

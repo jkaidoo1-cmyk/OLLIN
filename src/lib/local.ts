@@ -431,7 +431,7 @@ export async function syncSavedQuizzesFromServer(): Promise<void> {
     const res = await fetch("/api/saved-quizzes");
     if (!res.ok) return;
     const data = await res.json();
-    const serverLinks: SavedQuiz[] = (data.saved || []).map((s: any) => ({
+    const serverLinks: SavedQuiz[] = (data.saved || []).map((s: SavedQuiz) => ({
       quiz_id: s.quiz_id,
       course_id: s.course_id,
       saved_at: s.saved_at || new Date().toISOString(),

@@ -40,6 +40,25 @@ interface GeneratedQ {
   preamble?: string | null;
 }
 
+/** A question row as returned by the quiz-edit endpoint. */
+interface EditQuestionPayload {
+  id?: string;
+  type?: string;
+  question_type?: string;
+  question?: string;
+  question_text?: string;
+  options?: string[] | null;
+  correct_answer?: string;
+  explanation?: string | null;
+  topic?: string | null;
+  difficulty?: string;
+  figure?: GeneratedQ["figure"];
+  preamble?: string | null;
+}
+
+/** Read the clock through a helper so render code stays pure. */
+const nowMs = () => Date.now();
+
 /** Placeholder titles produced when the model gives no title of its own. */
 const GENERIC_TITLES = new Set(["material analysis", "untitled quiz", "quiz"]);
 
@@ -114,7 +133,7 @@ export default function CreateQuizPage() {
 
   useEffect(() => {
     if (!generating) {
-      setElapsedSeconds(0);
+      queueMicrotask(() => setElapsedSeconds(0));
       return;
     }
     const started = Date.now();
@@ -153,8 +172,10 @@ export default function CreateQuizPage() {
     const params = new URLSearchParams(window.location.search);
     const id = params.get("edit");
     if (!id) return;
-    setEditId(id);
-    setEditLoading(true);
+    queueMicrotask(() => {
+      setEditId(id);
+      setEditLoading(true);
+    });
     (async () => {
       try {
         const headers: Record<string, string> = {};
@@ -163,7 +184,7 @@ export default function CreateQuizPage() {
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.error || statusMessage(res.status));
         const qz = data.quiz;
-        const qs: any[] = data.questions || [];
+        const qs = (data.questions || []) as EditQuestionPayload[];
         setEditShareCode(qz.share_code || "");
         setEditCreatedAt(qz.created_at || "");
         setQuizTitle(qz.title || "");
@@ -243,14 +264,14 @@ export default function CreateQuizPage() {
           headers: isLocal ? { "x-local-mode": "true" } : {},
         });
         const data = await res.json();
-        let fetchedCourses = data.courses || [];
+        let fetchedCourses: Course[] = data.courses || [];
 
         // In local mode, filter courses by student's current year
         if (isLocal) {
           const localUser = getLocalUser();
           const studentYear = localUser?.current_year;
           if (studentYear) {
-            fetchedCourses = fetchedCourses.filter((c: any) => !c.year || c.year === studentYear);
+            fetchedCourses = fetchedCourses.filter((c) => !c.year || c.year === studentYear);
           }
         }
 
@@ -417,7 +438,7 @@ export default function CreateQuizPage() {
       let shareCode = editId
         ? editShareCode
         : quizMode === "self"
-        ? `SELF-${Date.now()}`
+        ? `SELF-${nowMs()}`
         : generateQuizCode();
       // Attribute the quiz to the actually logged-in user (not a hard-coded id)
       let currentUserId = "";
@@ -432,7 +453,7 @@ export default function CreateQuizPage() {
           host_id: currentUserId,
           title: resolvedTitle(),
           description: null,
-          share_code: shareCode || `SELF-${Date.now()}`,
+          share_code: shareCode || `SELF-${nowMs()}`,
           time_limit_minutes: timeLimit || null,
           max_attempts: 1,
           show_answers_after: "after_completion",

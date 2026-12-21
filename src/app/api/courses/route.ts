@@ -4,18 +4,22 @@ import { join } from "path";
 import { recordAdminAction } from "@/lib/audit";
 import { getSessionAdmin } from "@/lib/session";
 import { isEphemeralHost } from "@/lib/server-host";
+import type { Course } from "@/lib/types";
+
+/** A course row as stored: `code` may be missing when the source has none. */
+type CourseRow = Omit<Course, "code"> & { code?: string | null };
 
 // Courses start empty — everything here is created by the admin.
-const DEFAULT_COURSES: unknown[] = [];
+const DEFAULT_COURSES: CourseRow[] = [];
 
 function getCoursesPath() {
   return join(process.cwd(), ".ollin-courses.json");
 }
 
-function readLocalCourses() {
+function readLocalCourses(): CourseRow[] {
   const path = getCoursesPath();
   if (existsSync(path)) {
-    try { return JSON.parse(readFileSync(path, "utf-8")); } catch { /* ignore */ }
+    try { return JSON.parse(readFileSync(path, "utf-8")) as CourseRow[]; } catch { /* ignore */ }
   }
   // Missing store: serve the in-memory default. Never seed by writing —
   // serverless filesystems (Vercel) are read-only and this used to throw
@@ -23,7 +27,7 @@ function readLocalCourses() {
   return DEFAULT_COURSES;
 }
 
-function writeLocalCourses(courses: unknown[]) {
+function writeLocalCourses(courses: CourseRow[]) {
   // Read-only fs (Vercel): degrade gracefully; persistence comes from
   // Supabase once configured there.
   try { writeFileSync(getCoursesPath(), JSON.stringify(courses, null, 2)); } catch { /* read-only fs */ }
@@ -81,25 +85,25 @@ export async function GET(request: NextRequest) {
     // ?semester=1|2 keeps only the courses a programme offers that semester.
     const semesterParam = request.nextUrl.searchParams.get("semester");
     const semester = semesterParam === "1" || semesterParam === "2" ? Number(semesterParam) : undefined;
-    const bySemester = (list: any[]) =>
-      semester === undefined ? list : list.filter((c: any) => c.semester === semester);
+    const bySemester = (list: CourseRow[]) =>
+      semester === undefined ? list : list.filter((c) => c.semester === semester);
 
     /** The caller's own class and term: their programme's rows, this year, now. */
-    const forStudent = async (list: any[]) => {
+    const forStudent = async (list: CourseRow[]) => {
       if (request.nextUrl.searchParams.get("mine") !== "1") return list;
       const scope = await studentScope();
       if (!scope) return list;
-      const sameYear = (c: any) => scope.year == null || c.year == null || c.year === scope.year;
+      const sameYear = (c: CourseRow) => scope.year == null || c.year == null || c.year === scope.year;
       // The year applies either way: a second-year student never sits a
       // first- or third-year course, whichever class they are in.
       let rows = scope.year == null ? list : list.filter(sameYear);
       const mineThisYear = scope.programId
-        ? rows.filter((c: any) => c.program_id === scope.programId)
+        ? rows.filter((c) => c.program_id === scope.programId)
         : [];
       if (scope.programId && mineThisYear.length) {
-        rows = rows.filter((c: any) => !c.program_id || c.program_id === scope.programId);
+        rows = rows.filter((c) => !c.program_id || c.program_id === scope.programId);
         if (scope.semester != null) {
-          rows = rows.filter((c: any) => !c.semester || c.semester === scope.semester);
+          rows = rows.filter((c) => !c.semester || c.semester === scope.semester);
         }
       }
       return rows;
@@ -107,7 +111,7 @@ export async function GET(request: NextRequest) {
 
     if (local) {
       const all = readLocalCourses();
-      const courses = !programId ? all : all.filter((c: any) => c.program_id === programId || !c.program_id);
+      const courses = !programId ? all : all.filter((c) => c.program_id === programId || !c.program_id);
       return NextResponse.json({ courses: await forStudent(bySemester(courses)) });
     }
 
@@ -120,15 +124,15 @@ export async function GET(request: NextRequest) {
       try {
         // Dedupe by id and by code: the same course is seeded into both
         // stores, and listing it twice looks like a failed duplicate save.
-        const knownIds = new Set(courses.map((c: any) => c.id));
+        const knownIds = new Set(courses.map((c) => c.id));
         const knownCodes = new Set(
-          courses.map((c: any) => String(c.code || "").toUpperCase())
+          courses.map((c) => String(c.code || "").toUpperCase())
         );
         // Ephemeral host: the file is per-instance, so it must not be merged.
-        for (const localCourse of (isEphemeralHost() ? [] : readLocalCourses()) as any[]) {
+        for (const localCourse of isEphemeralHost() ? [] : readLocalCourses()) {
           const code = String(localCourse.code || "").toUpperCase();
           if (knownIds.has(localCourse.id) || (code && knownCodes.has(code))) continue;
-          courses.push(localCourse);
+          courses.push(localCourse as Course);
           knownCodes.add(code);
         }
       } catch { /* file store optional */ }
@@ -137,7 +141,7 @@ export async function GET(request: NextRequest) {
       // Where the disk persists, the file store is a real fallback.
       if (!isEphemeralHost()) {
         const all = readLocalCourses();
-        const courses = !programId ? all : all.filter((c: any) => c.program_id === programId || !c.program_id);
+        const courses = !programId ? all : all.filter((c) => c.program_id === programId || !c.program_id);
         return NextResponse.json({ courses: await forStudent(bySemester(courses)) });
       }
       // Serverless: no durable file exists, so an empty per-instance list would
@@ -195,7 +199,7 @@ export async function POST(request: NextRequest) {
 
     if (local) {
       const courses = readLocalCourses();
-      const newCourse: any = {
+      const newCourse: CourseRow = {
         id: `local-course-${Date.now()}`,
         ...coursePayload,
         created_by: null,
@@ -235,7 +239,7 @@ export async function POST(request: NextRequest) {
           .select()
           .single();
         if (error) throw error;
-        const course = data as any;
+        const course = data as CourseRow;
         course.created_by = null;
         course.created_at = course.created_at || new Date().toISOString();
         course.updated_at = course.updated_at || new Date().toISOString();
@@ -243,7 +247,7 @@ export async function POST(request: NextRequest) {
       }
     } catch (err) {
       if (err instanceof Error) supabaseError = err;
-      else if (err && typeof err === "object" && "message" in err) supabaseError = new Error(String((err as any).message));
+      else if (err && typeof err === "object" && "message" in err) supabaseError = new Error(String(err.message));
       else supabaseError = new Error(JSON.stringify(err));
     }
 
@@ -264,7 +268,7 @@ export async function POST(request: NextRequest) {
 
     // Supabase failed — fall back to local file
     const courses = readLocalCourses();
-    const newCourse: any = {
+    const newCourse: CourseRow = {
       id: `local-course-${Date.now()}`,
       ...coursePayload,
       created_by: null,
@@ -277,7 +281,7 @@ export async function POST(request: NextRequest) {
     // write, so this path could never succeed and every Supabase hiccup
     // dropped the course with a misleading "not writable" error.
     writeLocalCourses(courses);
-    const checkPersisted = readLocalCourses().some((c: any) => c.id === newCourse.id);
+    const checkPersisted = readLocalCourses().some((c) => c.id === newCourse.id);
     if (!checkPersisted) {
       return NextResponse.json(
         { error: `Failed to create course: ${supabaseError?.message || "unknown error"}. Local storage is also not writable.` },
@@ -313,7 +317,7 @@ export async function PATCH(request: NextRequest) {
 
     if (local) {
       const courses = readLocalCourses();
-      const idx = courses.findIndex((c: any) => c.id === id);
+      const idx = courses.findIndex((c) => c.id === id);
       if (idx < 0) return NextResponse.json({ error: "Course not found" }, { status: 404 });
       const course = courses[idx];
       // An empty code clears it: code-less courses are valid rows.
@@ -364,7 +368,7 @@ export async function PATCH(request: NextRequest) {
       }
     } catch (err) {
       if (err instanceof Error) supabaseError = err;
-      else if (err && typeof err === "object" && "message" in err) supabaseError = new Error(String((err as any).message));
+      else if (err && typeof err === "object" && "message" in err) supabaseError = new Error(String(err.message));
       else supabaseError = new Error(JSON.stringify(err));
     }
 
@@ -382,7 +386,7 @@ export async function PATCH(request: NextRequest) {
 
     // Supabase failed — fall back to local file
     const courses = readLocalCourses();
-    const idx = courses.findIndex((c: any) => c.id === id);
+    const idx = courses.findIndex((c) => c.id === id);
     if (idx < 0) return NextResponse.json({ error: "Course not found" }, { status: 404 });
     const course = courses[idx];
     if (body.code) course.code = String(body.code).trim();
@@ -446,8 +450,8 @@ export async function DELETE(request: NextRequest) {
     }
 
     const courses = readLocalCourses();
-    const target = courses.find((c: any) => c.id === id);
-    const remaining = courses.filter((c: any) => c.id !== id);
+    const target = courses.find((c) => c.id === id);
+    const remaining = courses.filter((c) => c.id !== id);
     const removedFromFile = remaining.length !== courses.length;
     if (removedFromFile) writeLocalCourses(remaining);
 

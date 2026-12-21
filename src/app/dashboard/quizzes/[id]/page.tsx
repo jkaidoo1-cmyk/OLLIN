@@ -61,10 +61,12 @@ export default function QuizDetailPage() {
     const cacheKey = `quiz-${quizId}`;
     const cached = getResource<{ quiz: Quiz; questions: Question[]; attempts: AttemptWithAnswers[] }>(cacheKey);
     if (cached) {
-      setQuiz(cached.data.quiz);
-      setQuestions(cached.data.questions);
-      setAttempts(cached.data.attempts);
-      setLoading(false);
+      queueMicrotask(() => {
+        setQuiz(cached.data.quiz);
+        setQuestions(cached.data.questions);
+        setAttempts(cached.data.attempts);
+        setLoading(false);
+      });
     }
 
     const fetchQuiz = async () => {

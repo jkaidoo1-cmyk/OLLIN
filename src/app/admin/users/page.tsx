@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { UserPlus, UserRound, Loader2, Trash2, Shield, GraduationCap, Mail, Eye, EyeOff, Save, X, AlertCircle, Pencil, Upload, FileText, RefreshCw } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { UserPlus, UserRound, Loader2, Trash2, Shield, GraduationCap, Mail, Eye, EyeOff, X, AlertCircle, Pencil, Upload, FileText, RefreshCw } from "lucide-react";
 import { Program } from "@/lib/types";
 import { clearStaleAdminSession } from "@/lib/admin";
 import { statusMessage } from "@/lib/client-errors";
@@ -12,6 +12,9 @@ import { useCacheAgeLabel } from "@/lib/use-cache-age";
 import { useRefreshSpin } from "@/lib/use-refresh-spin";
 import { isLocalMode } from "@/lib/local";
 import { usePendingAction } from "@/lib/use-pending-action";
+
+/** Read the clock through a helper so render code stays pure. */
+const nowMs = () => Date.now();
 
 /** True when the server rejected the admin session itself. */
 function isAuthError(msg: string): boolean {
@@ -58,7 +61,6 @@ export default function AdminUsersPage() {
   const [formPassword, setFormPassword] = useState("");
   const [formName, setFormName] = useState("");
   const [formRole, setFormRole] = useState("student");
-  const [formLoading, setFormLoading] = useState(false);
   const [formError, setFormError] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [programs, setPrograms] = useState<Program[]>([]);
@@ -70,7 +72,6 @@ export default function AdminUsersPage() {
 
   // Pending changes
   const [pending, setPending] = useState<PendingAction[]>([]);
-  const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
 
   // CSV import
@@ -89,21 +90,7 @@ export default function AdminUsersPage() {
   const [updatedAt, setUpdatedAt] = useState<number | null>(null);
   const ageLabel = useCacheAgeLabel(updatedAt);
 
-  useEffect(() => {
-    const warmUsers = readCache<User>("users");
-    if (warmUsers) {
-      setUsers(warmUsers.data);
-      setUpdatedAt(warmUsers.at);
-      setLoading(false);
-    } else {
-      void fetchUsers();
-    }
-    const warmPrograms = readCache<Program>("programs");
-    if (warmPrograms) setPrograms(warmPrograms.data);
-    else void fetchPrograms();
-  }, []);
-
-  const fetchUsers = async () => {
+  const fetchUsers = useCallback(async () => {
     setLoading(true);
     try {
       const res = await fetch("/api/admin/users", {
@@ -114,14 +101,14 @@ export default function AdminUsersPage() {
       const list = data.users || [];
       setUsers(list);
       writeCache("users", list);
-      setUpdatedAt(Date.now());
+      setUpdatedAt(nowMs());
       setSaveError("");
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : "Failed to load users");
     } finally { setLoading(false); }
-  };
+  }, [isLocal]);
 
-  const fetchPrograms = async () => {
+  const fetchPrograms = useCallback(async () => {
     try {
       const res = await fetch("/api/programs", {
         headers: isLocal ? { "x-local-mode": "true" } : {},
@@ -131,7 +118,23 @@ export default function AdminUsersPage() {
       setPrograms(list);
       writeCache("programs", list);
     } catch { /* ignore */ }
-  };
+  }, [isLocal]);
+
+  useEffect(() => {
+    const warmUsers = readCache<User>("users");
+    const warmPrograms = readCache<Program>("programs");
+    queueMicrotask(() => {
+      if (warmUsers) {
+        setUsers(warmUsers.data);
+        setUpdatedAt(warmUsers.at);
+        setLoading(false);
+      } else {
+        void fetchUsers();
+      }
+      if (warmPrograms) setPrograms(warmPrograms.data);
+      else void fetchPrograms();
+    });
+  }, [fetchUsers, fetchPrograms]);
 
   const resetForm = () => {
     setFormEmail("");
@@ -163,7 +166,7 @@ export default function AdminUsersPage() {
     if (!createLock.begin()) return;
 
     const newUser: User = {
-      id: `pending-${Date.now()}`,
+      id: `pending-${nowMs()}`,
       email: formEmail.trim(),
       full_name: formName.trim() || formEmail.split("@")[0],
       role: formRole,
@@ -310,41 +313,6 @@ export default function AdminUsersPage() {
       await fetchUsers();
     }
   };
-
-  const handleSave = async () => {
-    setSaving(true);
-    setSaveError("");
-    try {
-      // Retry path: anything that failed to write is still pending.
-      for (const action of pending) await applyAction(action);
-      setPending([]);
-      await fetchUsers();
-    } catch (err) {
-      reportSaveError(err);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleDiscard = () => {
-    setPending([]);
-    setSaveError("");
-  };
-
-  // Compute displayed users with pending changes applied
-  const displayUsers = (() => {
-    let result = [...users];
-    for (const action of pending) {
-      if (action.type === "add") {
-        result.push(action.user);
-      } else if (action.type === "update") {
-        result = result.map((u) => (u.id === action.user.id ? action.user : u));
-      } else if (action.type === "delete") {
-        result = result.filter((u) => u.id !== action.userId);
-      }
-    }
-    return result;
-  })();
 
   const roleBadge = (role: string) => {
     if (role === "admin") return "bg-red-50 text-red-600 border-red-200";

@@ -96,7 +96,10 @@ export async function isSessionValid(
   // always authoritative in file mode and never silently out of date.
   const store = readFileStore();
   const records = store[userId];
-  if (records && records.length > 0) {
+  // An existing (even empty) list is authoritative: after the last session is
+  // revoked the list is [], and treating it as "no record" below let a
+  // revoked non-uuid session pass the fail-open branch.
+  if (records) {
     return prune(records).some((r) => r.sid === sid);
   }
 
@@ -166,7 +169,7 @@ export async function revokeAllSessions(userId: string): Promise<number> {
 export async function revokeAllForEmail(email: string): Promise<void> {
   try {
     const { readLocalUsers } = await import("@/lib/local-users-store");
-    const user = readLocalUsers().find((u: any) => u.email === String(email).toLowerCase());
+    const user = readLocalUsers().find((u) => u.email === String(email).toLowerCase());
     if (user) await revokeAllSessions(user.id);
   } catch { /* best-effort */ }
 }

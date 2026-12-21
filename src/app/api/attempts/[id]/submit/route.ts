@@ -47,7 +47,7 @@ async function handleSubmit(
     const local = isLocalRequest(request);
     const { id } = await params;
     const body = await request.json();
-    const { answers, quiz_id, participant_name, participant_email, time_taken_seconds } = body;
+    const { answers, participant_name, participant_email, time_taken_seconds } = body;
     // Practice run from Test quizzes: grade it, return the result, and write
     // nothing. The quiz's creator must never receive the participant's name or
     // score from a practice attempt.
@@ -156,7 +156,7 @@ async function handleSubmit(
             const sess = await getSessionUser(request).catch(() => null);
             const email = sess?.email || body.participant_email || null;
             const rows = _rs().filter(
-              (a: any) =>
+              (a) =>
                 a.quiz_id === quizId &&
                 a.status !== "abandoned" &&
                 (a.id === id || (email && a.participant_email === email))
@@ -206,7 +206,7 @@ async function handleSubmit(
         const guardEmail = session?.email || claimedEmail;
         // A practice run can be retaken as often as the student likes.
         if (guardEmail && !practice) {
-          const asArr = readServerAttempts() as any[];
+          const asArr = readServerAttempts();
           const completed = asArr.filter(
             (a) => a.quiz_id === quizId
               && a.participant_email === guardEmail
@@ -236,7 +236,6 @@ async function handleSubmit(
 
     // ── Grade and persist the submission ─────────────────────
     const attemptId = id;
-    const norm = (v: unknown) => String(v ?? "").trim().toLowerCase();
     const rawQuizId = quizId || body.quiz_id || "";
     let resolvedQuizId = rawQuizId;
     if (rawQuizId) {
@@ -248,7 +247,7 @@ async function handleSubmit(
       if (slQuiz) foundId = slQuiz.id;
       if (!foundId) {
         const { readServerQuizzes } = await import("@/lib/data");
-        const fileQ = readServerQuizzes().find((q: any) => q.id === rawQuizId
+        const fileQ = readServerQuizzes().find((q) => q.id === rawQuizId
           || (q.share_code || "").replace(/[^A-Za-z0-9]/g, "").toUpperCase() === rawQuizId.replace(/[^A-Za-z0-9]/g, "").toUpperCase());
         if (fileQ) foundId = fileQ.id;
       }
@@ -273,7 +272,7 @@ async function handleSubmit(
         { status: 422 }
       );
     }
-    const questionMap = new Map<string, any>();
+    const questionMap = new Map<string, Question>();
     for (const q of questions) questionMap.set(q.id, q);
 
     // Photos of working, keyed by question id. Only an image data URL that
@@ -324,7 +323,7 @@ async function handleSubmit(
     // the teaching feedback (explanation and the steps to the answer). Keys
     // come from the admin's pool, rotated exactly as generation uses them.
     const theoryFeedback: Record<string, TheoryGrade> = {};
-    const theoryQuestions = (questions as any[]).filter(
+    const theoryQuestions = questions.filter(
       (q) => q.question_type === "theory"
     );
     if (theoryQuestions.length > 0) {
@@ -346,7 +345,7 @@ async function handleSubmit(
         })
         // A blank answer needs no model call — it is worth nothing either way.
         .filter((item) => !item.blank && item.modelAnswer.trim())
-        .map(({ blank: _blank, ...item }) => item);
+        .map(({ blank, ...item }) => { void blank; return item; });
 
       let grades = new Map<string, TheoryGrade>();
       if (items.length > 0) {
@@ -468,8 +467,8 @@ async function handleSubmit(
       // File-mode: persist the completed attempt
       const attempts = readServerAttempts();
       const idx = attempts.findIndex((a) => a.id === attemptId);
-      if (idx >= 0) attempts[idx] = attempt as any;
-      else attempts.push(attempt as any);
+      if (idx >= 0) attempts[idx] = attempt;
+      else attempts.push(attempt);
       writeServerAttempts(attempts);
     } else {
       // Supabase: use admin client to update + insert answers
@@ -564,8 +563,8 @@ async function handleSubmit(
         // Supabase failed or has no such row — persist to file as fallback
         const attempts = readServerAttempts();
         const idx = attempts.findIndex((a) => a.id === attemptId);
-        if (idx >= 0) attempts[idx] = attempt as any;
-        else attempts.push(attempt as any);
+        if (idx >= 0) attempts[idx] = attempt;
+        else attempts.push(attempt);
         writeServerAttempts(attempts);
       }
     }

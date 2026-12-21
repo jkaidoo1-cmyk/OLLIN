@@ -1,9 +1,28 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isLocalRequest } from "@/lib/server-host";
-import { getQuizById, getQuizByIdAsAdmin, getQuizByCode, deleteQuiz, getQuizQuestions } from "@/lib/data";
+import { getQuizById, getQuizByIdAsAdmin, getQuizByCode, deleteQuiz } from "@/lib/data";
 import { serverError } from "@/lib/api-errors";
-import { normalizeFigure, normalizePreamble, isMissingOptionalColumn } from "@/lib/question-figure";
+import { normalizeFigure, normalizePreamble, isMissingOptionalColumn, type QuestionFigure } from "@/lib/question-figure";
 import { checkThrottle } from "@/lib/rate-limit";
+import type { Quiz, Question } from "@/lib/types";
+
+/** Row shape written to the questions table when a quiz is edited. */
+interface QuestionUpsertRow {
+  id: string;
+  quiz_id: string;
+  question_text: string;
+  question_type: string;
+  options: string[] | null;
+  correct_answer: string | null;
+  answer_key?: string | null;
+  explanation: string | null;
+  topic: string | null;
+  difficulty: string;
+  marks: number;
+  order_index: number;
+  figure: QuestionFigure | null;
+  preamble: string | null;
+}
 
 // GET — get quiz by ID or share code, with questions (public, no auth required)
 // Resolve the requester's session (null for guests)
@@ -13,7 +32,7 @@ async function getSession(request: NextRequest) {
 }
 
 // Host-or-admin gate shared by edit (PUT) and delete (DELETE)
-async function canManage(quiz: any, request: NextRequest): Promise<boolean> {
+async function canManage(quiz: Quiz, request: NextRequest): Promise<boolean> {
   const session = await getSession(request);
   if (!session) return false;
   return session.role === "admin" || session.id === quiz.host_id;
@@ -29,14 +48,13 @@ export async function GET(
     // " CEZ-772 ". Normalize (strip non-alphanumerics, uppercase) before
     // matching — stored codes compare in the same normalized form.
     const norm = rawId.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
-    const id = norm || rawId;
 
     const local = isLocalRequest(request);
 
     // Try file first (fast path for local-mode data), then Supabase.
     // Public quiz lookups must check Supabase even without auth — guests join
     // by code and the quiz may live in Supabase, not the file store.
-    let quiz = null;
+    let quiz: Quiz | null = null;
 
     // File store (local mode, or fallback when Supabase is down)
     if (!local) {
@@ -90,14 +108,14 @@ export async function GET(
             // Normalized code lookup
             const { data: all, error } = await admin.from("quizzes").select("*");
             if (!error) {
-              sbQuiz = (all || []).find((q: any) => {
+              sbQuiz = (all || []).find((q) => {
                 const n = (q.share_code || "").replace(/[^A-Za-z0-9]/g, "").toUpperCase();
                 return n === norm;
               }) || null;
             }
           }
           if (sbQuiz) {
-            quiz = sbQuiz as any;
+            quiz = sbQuiz as Quiz;
           }
         }
       } catch { /* Supabase optional */ }
@@ -108,7 +126,7 @@ export async function GET(
     }
 
     // Load questions: try Supabase first (admin client), then file
-    let questions: any[] = [];
+    let questions: Question[] = [];
     try {
       const { createAdminClient } = await import("@/lib/supabase/server");
       const admin = await createAdminClient();
@@ -173,8 +191,10 @@ export async function GET(
     // SECURITY: this endpoint is public (guests join by code). Correct
     // answers and explanations must never reach the browser before the
     // attempt is graded — they're the quiz's answer key.
-    const publicQuestions = questions.map((q: any) => {
+    const publicQuestions = questions.map((q) => {
       const { correct_answer, explanation, ...safe } = q;
+      void correct_answer;
+      void explanation;
       return safe;
     });
 
@@ -221,9 +241,18 @@ export async function DELETE(
     // round trip is seconds on a cold function, so nothing redundant runs.
     if (local) {
       await deleteQuiz(id, true);
-      await deleteQuiz(id, false).catch((err) => {
-        if (!(err instanceof Error && err.message === "NO_BACKEND")) throw err;
-      });
+      // Database ids are uuids. A file-only quiz id (e.g. "local-quiz-…") is
+      // not a uuid, and querying Postgres with it failed after the quiz was
+      // already deleted — turning a successful delete into a 500.
+      if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+        // The primary delete already succeeded. A failed mirror delete is
+        // logged, not returned as a failed delete.
+        await deleteQuiz(id, false).catch((err) => {
+          if (!(err instanceof Error && err.message === "NO_BACKEND")) {
+            console.warn("[quizzes.delete] mirror delete failed", err);
+          }
+        });
+      }
     } else {
       await deleteQuiz(id, false);
     }
@@ -334,9 +363,9 @@ export async function PUT(
         .select("id")
         .eq("quiz_id", quiz.id)
         .order("order_index");
-      const existingIds: string[] = (existingQs || []).map((r: any) => r.id);
+      const existingIds: string[] = (existingQs || []).map((r) => r.id);
 
-      const rows = questions.map((q: any, i: number) => ({
+      const rows: QuestionUpsertRow[] = questions.map((q, i: number) => ({
         // The column has no database default, so new questions need their own
         // id (the upsert used to fail with a not-null violation).
         id: existingIds[i] || crypto.randomUUID(),
@@ -364,7 +393,7 @@ export async function PUT(
         console.warn("[quiz.update] questions.figure/preamble column missing — run the SQL in supabase/");
         ({ error: saveErr } = await admin
           .from("questions")
-          .upsert(rows.map(({ figure: _figure, preamble: _preamble, ...rest }: any) => rest), { onConflict: "id" }));
+          .upsert(rows.map(({ figure, preamble, ...rest }) => { void figure; void preamble; return rest; }), { onConflict: "id" }));
       }
       if (saveErr) {
         return serverError("quiz.update.questions", saveErr, {
@@ -383,15 +412,15 @@ export async function PUT(
 
     const quizzes = readServerQuizzes();
     const idx = quizzes.findIndex((q) => q.id === quiz.id);
-    if (idx >= 0) quizzes[idx] = quiz as any;
-    else quizzes.unshift(quiz as any);
+    if (idx >= 0) quizzes[idx] = quiz;
+    else quizzes.unshift(quiz);
     writeServerQuizzes(quizzes);
 
     // Exam extraction carries the exact option text as answer_key; keep it
     // when re-saving an extracted quiz so grading and the answer key stay intact.
     const kept = readServerQuestions().filter((q) => q.quiz_id !== quiz.id);
     kept.push(
-      ...questions.map((q: any, i: number) => ({
+      ...questions.map((q, i: number) => ({
         id: q.id || `q-${Date.now()}-${i}`,
         quiz_id: quiz.id,
         question_text: q.question_text || q.question,

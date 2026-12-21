@@ -9,7 +9,7 @@ import {
   Notification,
 } from "@/lib/local";
 import { useResource } from "@/lib/prefetch";
-import { Bell, BookOpen, BarChart3, Info, Trash2, X } from "lucide-react";
+import { Bell, BookOpen, BarChart3, Info, Trash2 } from "lucide-react";
 import { SkeletonPanel } from "@/components/Skeleton";
 
 const typeIcons: Record<string, typeof Bell> = {
@@ -31,18 +31,18 @@ export default function NotificationsPage() {
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const load = () => reload();
-
   useEffect(() => {
     if (warmLoading) return;
-    setNotifications(warmed || []);
-    setLoading(false);
+    queueMicrotask(() => {
+      setNotifications(warmed || []);
+      setLoading(false);
+    });
   }, [warmed, warmLoading]);
 
   useEffect(() => {
-    window.addEventListener("notifications-updated", load);
-    return () => window.removeEventListener("notifications-updated", load);
-  }, []);
+    window.addEventListener("notifications-updated", reload);
+    return () => window.removeEventListener("notifications-updated", reload);
+  }, [reload]);
 
   const markAllRead = async () => {
     await markAllNotificationsRead();

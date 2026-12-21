@@ -44,7 +44,7 @@ async function isBackendAvailable(client: ReturnType<typeof createServerClient>)
 }
 export async function createClient() {
   if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {
-    return null as any;
+    return null;
   }
 
   const cookieStore = await cookies();
@@ -73,7 +73,7 @@ export async function createClient() {
   // Configured but unreachable/restricted → treat as no backend so callers
   // fall back to file mode instead of leaking raw restriction errors.
   if (!(await isBackendAvailable(client))) {
-    return null as any;
+    return null;
   }
   return client;
 }
@@ -83,7 +83,7 @@ export async function createClient() {
  */
 export async function createAdminClient() {
   if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
-    return null as any;
+    return null;
   }
 
   const client = createServerClient(
@@ -100,7 +100,7 @@ export async function createAdminClient() {
   );
 
   if (!(await isBackendAvailable(client))) {
-    return null as any;
+    return null;
   }
   return client;
 }

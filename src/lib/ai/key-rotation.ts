@@ -96,15 +96,31 @@ function getEnvKeys(): ApiKeyEntry[] {
   return keys;
 }
 
+interface ApiKeyRow {
+  id: string;
+  key: string;
+  label?: string | null;
+  provider?: string | null;
+  enabled?: boolean | null;
+  total_requests?: number | null;
+  total_input_tokens?: number | null;
+  total_output_tokens?: number | null;
+  estimated_cost_usd?: number | null;
+  last_used_at?: string | null;
+  added_at?: string | null;
+  last_error?: string | null;
+  last_error_at?: string | null;
+}
+
 function getFileKeys(): ApiKeyEntry[] {
   try {
     const configPath = join(process.cwd(), ".ollin-config.json");
     if (!existsSync(configPath)) return [];
-    const raw = JSON.parse(readFileSync(configPath, "utf-8"));
+    const raw = JSON.parse(readFileSync(configPath, "utf-8")) as { api_keys?: ApiKeyRow[] };
     if (raw.api_keys && Array.isArray(raw.api_keys)) {
       // Normalize: a missing/undefined "enabled" must mean ENABLED (matching
       // the Supabase path), never disabled-by-accident.
-      return raw.api_keys.map((k: any) => ({ ...k, enabled: k.enabled !== false }));
+      return raw.api_keys.map((k) => ({ ...k, enabled: k.enabled !== false })) as ApiKeyEntry[];
     }
   } catch { /* ignore */ }
   return [];
@@ -117,7 +133,7 @@ async function getSupabaseKeys(): Promise<ApiKeyEntry[]> {
     if (!supabase) return [];
     const { data, error } = await supabase.from("api_keys").select("*").order("added_at");
     if (error) return [];
-    return (data || []).map((k: any) => ({
+    return ((data || []) as ApiKeyRow[]).map((k) => ({
       id: k.id,
       key: k.key,
       label: k.label || "Key",

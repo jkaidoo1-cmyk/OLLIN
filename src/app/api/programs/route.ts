@@ -4,18 +4,19 @@ import { join } from "path";
 import { recordAdminAction } from "@/lib/audit";
 import { getSessionAdmin } from "@/lib/session";
 import { isEphemeralHost } from "@/lib/server-host";
+import type { Program } from "@/lib/types";
 
 // Programs start empty — everything here is created by the admin.
-const DEFAULT_PROGRAMS: unknown[] = [];
+const DEFAULT_PROGRAMS: Program[] = [];
 
 function getProgramsPath() {
   return join(process.cwd(), ".ollin-programs.json");
 }
 
-function readLocalPrograms() {
+function readLocalPrograms(): Program[] {
   const path = getProgramsPath();
   if (existsSync(path)) {
-    try { return JSON.parse(readFileSync(path, "utf-8")); } catch { /* ignore */ }
+    try { return JSON.parse(readFileSync(path, "utf-8")) as Program[]; } catch { /* ignore */ }
   }
   // Missing store: serve the in-memory default. Never seed by writing —
   // serverless filesystems (Vercel) are read-only and this used to throw
@@ -23,7 +24,7 @@ function readLocalPrograms() {
   return DEFAULT_PROGRAMS;
 }
 
-function writeLocalPrograms(programs: unknown[]) {
+function writeLocalPrograms(programs: Program[]) {
   // Read-only fs (Vercel): degrade gracefully; persistence comes from
   // Supabase once configured there.
   try { writeFileSync(getProgramsPath(), JSON.stringify(programs, null, 2)); } catch { /* read-only fs */ }
@@ -47,12 +48,12 @@ export async function GET(request: NextRequest) {
       try {
         // Dedupe by id and by code: the same program is seeded into both
         // stores, and listing it twice looks like a failed duplicate save.
-        const knownIds = new Set(programs.map((p: any) => p.id));
+        const knownIds = new Set(programs.map((p) => p.id));
         const knownCodes = new Set(
-          programs.map((p: any) => String(p.code || "").toUpperCase())
+          programs.map((p) => String(p.code || "").toUpperCase())
         );
         // Ephemeral host: the file is per-instance, so it must not be merged.
-        for (const localProgram of (isEphemeralHost() ? [] : readLocalPrograms()) as any[]) {
+        for (const localProgram of isEphemeralHost() ? [] : readLocalPrograms()) {
           const code = String(localProgram.code || "").toUpperCase();
           if (knownIds.has(localProgram.id) || (code && knownCodes.has(code))) continue;
           programs.push(localProgram);
@@ -116,7 +117,7 @@ export async function POST(request: NextRequest) {
 
     if (local) {
       const programs = readLocalPrograms();
-      const newProgram: any = {
+      const newProgram: Program = {
         id: `local-program-${Date.now()}`,
         ...programPayload,
         created_at: new Date().toISOString(),
@@ -150,7 +151,7 @@ export async function POST(request: NextRequest) {
       }
     } catch (err) {
       if (err instanceof Error) supabaseError = err;
-      else if (err && typeof err === "object" && "message" in err) supabaseError = new Error(String((err as any).message));
+      else if (err && typeof err === "object" && "message" in err) supabaseError = new Error(String(err.message));
       else supabaseError = new Error(JSON.stringify(err));
     }
 
@@ -171,7 +172,7 @@ export async function POST(request: NextRequest) {
 
     // Supabase failed — fall back to local file
     const programs = readLocalPrograms();
-    const newProgram: any = {
+    const newProgram: Program = {
       id: `local-program-${Date.now()}`,
       ...programPayload,
       created_at: new Date().toISOString(),
@@ -183,7 +184,7 @@ export async function POST(request: NextRequest) {
     // discarding the program.
     writeLocalPrograms(programs);
     // Best-effort write: check if it persisted
-    const checkPersisted = readLocalPrograms().some((p: any) => p.id === newProgram.id);
+    const checkPersisted = readLocalPrograms().some((p) => p.id === newProgram.id);
     if (!checkPersisted) {
       return NextResponse.json(
         { error: `Failed to create program: ${supabaseError?.message || "unknown error"}. Local storage is also not writable.` },
@@ -220,7 +221,7 @@ export async function PATCH(request: NextRequest) {
 
     if (local) {
       const programs = readLocalPrograms();
-      const idx = programs.findIndex((p: any) => p.id === id);
+      const idx = programs.findIndex((p) => p.id === id);
       if (idx < 0) return NextResponse.json({ error: "Program not found" }, { status: 404 });
       const program = programs[idx];
       if (body.code) program.code = String(body.code).trim();
@@ -254,7 +255,7 @@ export async function PATCH(request: NextRequest) {
       }
     } catch (err) {
       if (err instanceof Error) supabaseError = err;
-      else if (err && typeof err === "object" && "message" in err) supabaseError = new Error(String((err as any).message));
+      else if (err && typeof err === "object" && "message" in err) supabaseError = new Error(String(err.message));
       else supabaseError = new Error(JSON.stringify(err));
     }
 
@@ -272,7 +273,7 @@ export async function PATCH(request: NextRequest) {
 
     // Supabase failed — fall back to local file
     const programs = readLocalPrograms();
-    const idx = programs.findIndex((p: any) => p.id === id);
+    const idx = programs.findIndex((p) => p.id === id);
     if (idx < 0) return NextResponse.json({ error: "Program not found" }, { status: 404 });
     const program = programs[idx];
     if (body.code) program.code = String(body.code).trim();
@@ -331,8 +332,8 @@ export async function DELETE(request: NextRequest) {
     }
 
     const programs = readLocalPrograms();
-    const target = programs.find((p: any) => p.id === id);
-    const remaining = programs.filter((p: any) => p.id !== id);
+    const target = programs.find((p) => p.id === id);
+    const remaining = programs.filter((p) => p.id !== id);
     const removedFromFile = remaining.length !== programs.length;
     if (removedFromFile) writeLocalPrograms(remaining);
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, useEffect, useState, useCallback, useRef } from "react";
-import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { isLocalMode, getLocalQuizByCode, getLocalQuestions, getLocalUser } from "@/lib/local";
@@ -77,6 +77,9 @@ function Countdown({ seconds, onExpire }: { seconds: number; onExpire: () => voi
   );
 }
 
+/** Read the clock through a helper so render code stays pure. */
+const currentTimeMs = () => Date.now();
+
 export default function QuizPage() {
   const params = useParams();
   const searchParams = useSearchParams();
@@ -87,12 +90,17 @@ export default function QuizPage() {
   // the quiz's record, so the quiz's creator never receives the participant's
   // name or score.
   const isPractice = searchParams.get("practice") === "1";
-  const router = useRouter();
   const supabase = createClient();
 
   const isGuest = !!guestName;
 
   const [quiz, setQuiz] = useState<Quiz | null>(null);
+  // Clock for the quiz window (open/closed) banners and the start button.
+  const [nowMs, setNowMs] = useState(currentTimeMs);
+  useEffect(() => {
+    const id = setInterval(() => setNowMs(currentTimeMs()), 30_000);
+    return () => clearInterval(id);
+  }, []);
   const [questions, setQuestions] = useState<Question[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -110,7 +118,7 @@ export default function QuizPage() {
   const [page, setPage] = useState(0);
   // A different paper starts at its first page.
   useEffect(() => {
-    setPage(0);
+    queueMicrotask(() => setPage(0));
   }, [quiz?.id]);
   // Photos of a written answer's working, keyed by question id. Sent once with
   // the submission — they are part of the attempt, not a separate draft.
@@ -219,17 +227,57 @@ export default function QuizPage() {
   // Everyone else auto-joins only AFTER the check resolves — never before.
   const [alreadyTaken, setAlreadyTaken] = useState<{ score_percentage: number } | null>(null);
   const [attemptResolved, setAttemptResolved] = useState(false);
+
+  const handleJoin = async () => {
+    // A practice run records an attempt like any other, so it needs a name too
+    // — but a signed-in student already has one.
+    if (!isPractice && !participantName.trim()) return;
+    if (alreadyTaken) return; // entry check owns this state
+    if (!joinAction.begin()) return;
+
+    joinedAtRef.current = new Date().toISOString();
+    // One path for every participant. The route records the attempt against
+    // the signed-in account (participant_id from the session cookie) so it
+    // shows in "My attempts" and the duplicate guard sees it; a guest's row is
+    // simply unowned. Inserting from the browser Supabase client skipped that
+    // linkage entirely. Recording the start server-side also keeps the time
+    // limit honest across page refreshes.
+    try {
+      const res = await fetch("/api/attempts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          quiz_id: quiz!.id,
+          participant_name:
+            participantName.trim() || currentUser?.name || "Guest",
+          status: "in_progress",
+          // A practice run is recorded too, but it must not count against the
+          // quiz's attempt limit — it can be retaken as often as they like.
+          practice: isPractice,
+        }),
+      });
+      if (res.ok) {
+        const d = await res.json().catch(() => ({}));
+        if (d.attempt?.id) setAttempt(d.attempt);
+      }
+    } catch {
+      // Offline: there is no attempt row yet. One is created when the result
+      // is filed, so the student can start straight away.
+    }
+    setJoined(true);
+  };
+
   useEffect(() => {
     if (!quiz || joined || loading) return;
     // A practice run never blocks a retake, so there is no "already taken"
     // screen to show for it.
     if (isPractice) {
-      setAttemptResolved(true);
+      queueMicrotask(() => setAttemptResolved(true));
       return;
     }
     // Guests with a URL name have no account to check — join immediately.
     if (isGuest && guestName) {
-      setAttemptResolved(true);
+      queueMicrotask(() => setAttemptResolved(true));
       if (!autoJoiningRef.current) {
         autoJoiningRef.current = true;
         handleJoin();
@@ -420,48 +468,13 @@ export default function QuizPage() {
     if (joined && quiz) {
       const key = `quiz_${quiz.id}_answers`;
       const saved = localStorage.getItem(key);
-      if (saved) { try { setAnswers(JSON.parse(saved)); } catch {} }
+      if (saved) {
+        queueMicrotask(() => {
+          try { setAnswers(JSON.parse(saved)); } catch { /* corrupt save */ }
+        });
+      }
     }
   }, [joined, quiz]);
-
-  const handleJoin = async () => {
-    // A practice run records an attempt like any other, so it needs a name too
-    // — but a signed-in student already has one.
-    if (!isPractice && !participantName.trim()) return;
-    if (alreadyTaken) return; // entry check owns this state
-    if (!joinAction.begin()) return;
-
-    joinedAtRef.current = new Date().toISOString();
-    // One path for every participant. The route records the attempt against
-    // the signed-in account (participant_id from the session cookie) so it
-    // shows in "My attempts" and the duplicate guard sees it; a guest's row is
-    // simply unowned. Inserting from the browser Supabase client skipped that
-    // linkage entirely. Recording the start server-side also keeps the time
-    // limit honest across page refreshes.
-    try {
-      const res = await fetch("/api/attempts", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          quiz_id: quiz!.id,
-          participant_name:
-            participantName.trim() || currentUser?.name || "Guest",
-          status: "in_progress",
-          // A practice run is recorded too, but it must not count against the
-          // quiz's attempt limit — it can be retaken as often as they like.
-          practice: isPractice,
-        }),
-      });
-      if (res.ok) {
-        const d = await res.json().catch(() => ({}));
-        if (d.attempt?.id) setAttempt(d.attempt);
-      }
-    } catch {
-      // Offline: there is no attempt row yet. One is created when the result
-      // is filed, so the student can start straight away.
-    }
-    setJoined(true);
-  };
 
   const handleSubmit = useCallback(async () => {
     if (submitting || submitted || !quiz || !questions.length) return;
@@ -554,7 +567,7 @@ export default function QuizPage() {
 
     let score = 0;
     let correct = 0;
-    let detailed: Array<{ question: any; selected: string | null; isCorrect: boolean }> = [];
+    let detailed: Array<{ question: Question; selected: string | null; isCorrect: boolean }> = [];
 
     try {
       const res = await fetch(`/api/attempts/${attemptId}/submit`, {
@@ -733,7 +746,7 @@ export default function QuizPage() {
         }
       }
     } catch { /* leaderboard optional */ }
-  }, [submitting, submitted, quiz, questions, answers, answerImages, attempt, isGuest, participantName, supabase, currentUser, offline, hasTheory, gradeSource, isPractice, toast, beginSubmit, endSubmit]);
+  }, [submitting, submitted, quiz, questions, answers, answerImages, attempt, participantName, currentUser, offline, gradeSource, isPractice, toast, beginSubmit, endSubmit]);
 
   // Auto-join for guests with a URL name happens inside the entry check.
   // Logged-in users never see a separate auto-join effect — the check itself
@@ -900,12 +913,12 @@ export default function QuizPage() {
                 )}
               </div>
 
-              {quiz!.starts_at && Date.now() < new Date(quiz!.starts_at).getTime() && (
+              {quiz!.starts_at && nowMs < new Date(quiz!.starts_at).getTime() && (
                 <div className="bg-amber-50 border border-amber-200 rounded p-3 text-sm text-amber-800 mb-4">
                   This quiz is not open yet. It opens {new Date(quiz!.starts_at).toLocaleString()}.
                 </div>
               )}
-              {quiz!.ends_at && Date.now() > new Date(quiz!.ends_at).getTime() && (
+              {quiz!.ends_at && nowMs > new Date(quiz!.ends_at).getTime() && (
                 <div className="bg-red-50 border border-red-200 rounded p-3 text-sm text-red-700 mb-4">
                   This quiz has closed. It closed {new Date(quiz!.ends_at).toLocaleString()}.
                 </div>
@@ -944,8 +957,8 @@ export default function QuizPage() {
                 data-pending={joinAction.pending || undefined}
                 disabled={
                   (!isPractice && !participantName.trim()) ||
-                  !!(quiz!.starts_at && Date.now() < new Date(quiz!.starts_at).getTime()) ||
-                  !!(quiz!.ends_at && Date.now() > new Date(quiz!.ends_at).getTime())
+                  !!(quiz!.starts_at && nowMs < new Date(quiz!.starts_at).getTime()) ||
+                  !!(quiz!.ends_at && nowMs > new Date(quiz!.ends_at).getTime())
                 }
                 className="btn-primary w-full min-h-[48px] text-[15px] transition-all duration-150 active:scale-[0.98] disabled:opacity-50"
               >

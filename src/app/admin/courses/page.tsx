@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Plus, Loader2, Trash2, BookOpen, Save, X, ChevronDown, ChevronUp, Clock, Pen, AlertCircle, RefreshCw } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { Plus, Trash2, BookOpen, Save, ChevronDown, ChevronUp, Clock, Pen, AlertCircle, RefreshCw } from "lucide-react";
 import { Course, Program, Quiz } from "@/lib/types";
 import { getSavedQuizzes, removeSavedQuiz, syncSavedQuizzesFromServer, isLocalMode } from "@/lib/local";
 import { statusMessage } from "@/lib/client-errors";
@@ -12,6 +12,9 @@ import { readCache, writeCache } from "@/lib/admin-cache";
 import { useCacheAgeLabel } from "@/lib/use-cache-age";
 import { useRefreshSpin } from "@/lib/use-refresh-spin";
 import { usePendingAction } from "@/lib/use-pending-action";
+
+/** Read the clock through a helper so render code stays pure. */
+const nowMs = () => Date.now();
 
 /** True when the server rejected the admin session itself. */
 function isAuthError(msg: string): boolean {
@@ -76,7 +79,6 @@ export default function AdminCoursesPage() {
   };
 
   const [pending, setPending] = useState<PendingAction[]>([]);
-  const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
   const [editing, setEditing] = useState<EditState | null>(null);
 
@@ -84,8 +86,13 @@ export default function AdminCoursesPage() {
   // admin writes there must go to the database.
   const isLocal = isLocalMode();
 
+  // Renders from the shared cache when it is warm, so switching admin tabs no
+  // longer refetches every time. Refresh / any write is what fills it again.
+  const [updatedAt, setUpdatedAt] = useState<number | null>(null);
+  const ageLabel = useCacheAgeLabel(updatedAt);
+
   // Bulk-load quizzes for every course in one pass (no per-course fetch spam)
-  const loadAllQuizzesForCourses = async (courseList: Course[]) => {
+  const loadAllQuizzesForCourses = useCallback(async (courseList: Course[]) => {
     try {
       await syncSavedQuizzesFromServer();
       const saved = getSavedQuizzes();
@@ -97,7 +104,7 @@ export default function AdminCoursesPage() {
       const data = await res.json();
       const apiQuizzes = data.quizzes || [];
 
-      let clientQuizzes: any[] = [];
+      let clientQuizzes: Quiz[] = [];
       try {
         const stored = localStorage.getItem("ollin_local_quizzes");
         clientQuizzes = stored ? JSON.parse(stored) : [];
@@ -105,21 +112,21 @@ export default function AdminCoursesPage() {
 
       const allQuizzes = [...apiQuizzes];
       for (const cq of clientQuizzes) {
-        if (!allQuizzes.some((q: any) => q.id === cq.id)) {
+        if (!allQuizzes.some((q) => q.id === cq.id)) {
           allQuizzes.push(cq);
         }
       }
 
-      const byCourse: Record<string, any[]> = {};
+      const byCourse: Record<string, Quiz[]> = {};
       for (const course of courseList) {
         const ids = new Set(saved.filter((s) => s.course_id === course.id).map((s) => s.quiz_id));
-        byCourse[course.id] = allQuizzes.filter((q: any) => ids.has(q.id));
+        byCourse[course.id] = allQuizzes.filter((q) => ids.has(q.id));
       }
       setCourseQuizzes(byCourse);
     } catch { /* ignore */ }
-  };
+  }, [isLocal]);
 
-  const fetchCourses = async () => {
+  const fetchCourses = useCallback(async () => {
     setLoading(true);
     setLoadError("");
     try {
@@ -131,7 +138,7 @@ export default function AdminCoursesPage() {
       const courseList = data.courses || [];
       setCourses(courseList);
       writeCache("courses", courseList);
-      setUpdatedAt(Date.now());
+      setUpdatedAt(nowMs());
       // Preload quiz associations once (single fetch) so each course row shows its count
       await loadAllQuizzesForCourses(courseList);
     } catch (err) {
@@ -141,9 +148,9 @@ export default function AdminCoursesPage() {
         err instanceof Error ? `Could not load courses: ${err.message}` : "Could not load courses."
       );
     } finally { setLoading(false); }
-  };
+  }, [isLocal, loadAllQuizzesForCourses]);
 
-  const fetchPrograms = async () => {
+  const fetchPrograms = useCallback(async () => {
     try {
       const res = await fetch("/api/programs", {
         headers: isLocal ? { "x-local-mode": "true" } : {},
@@ -153,26 +160,23 @@ export default function AdminCoursesPage() {
       setPrograms(list);
       writeCache("programs", list);
     } catch { /* ignore */ }
-  };
-
-  // Renders from the shared cache when it is warm, so switching admin tabs no
-  // longer refetches every time. Refresh / any write is what fills it again.
-  const [updatedAt, setUpdatedAt] = useState<number | null>(null);
-  const ageLabel = useCacheAgeLabel(updatedAt);
+  }, [isLocal]);
 
   useEffect(() => {
     const warmCourses = readCache<Course>("courses");
-    if (warmCourses) {
-      setCourses(warmCourses.data);
-      setUpdatedAt(warmCourses.at);
-      setLoading(false);
-    } else {
-      void fetchCourses();
-    }
     const warmPrograms = readCache<Program>("programs");
-    if (warmPrograms) setPrograms(warmPrograms.data);
-    else void fetchPrograms();
-  }, []);
+    queueMicrotask(() => {
+      if (warmCourses) {
+        setCourses(warmCourses.data);
+        setUpdatedAt(warmCourses.at);
+        setLoading(false);
+      } else {
+        void fetchCourses();
+      }
+      if (warmPrograms) setPrograms(warmPrograms.data);
+      else void fetchPrograms();
+    });
+  }, [fetchCourses, fetchPrograms]);
 
   const handleRemoveQuizFromCourse = async (courseId: string, quizId: string) => {
     await removeSavedQuiz(quizId, courseId);
@@ -212,7 +216,7 @@ export default function AdminCoursesPage() {
     if (!createLock.begin()) return;
 
     const newCourse: Course = {
-      id: `pending-${Date.now()}`,
+      id: `pending-${nowMs()}`,
       code: formCode,
       name: formName,
       department: formDept || null,
@@ -315,21 +319,6 @@ export default function AdminCoursesPage() {
     } finally {
       // Re-read so the list shows the server's real state either way.
       await fetchCourses();
-    }
-  };
-
-  const handleSave = async () => {
-    setSaving(true);
-    setSaveError("");
-    try {
-      // Retry path: anything that failed to write is still pending.
-      for (const action of pending) await applyAction(action);
-      setPending([]);
-    } catch (err) {
-      reportSaveError(err);
-    } finally {
-      await fetchCourses();
-      setSaving(false);
     }
   };
 
@@ -649,7 +638,7 @@ export default function AdminCoursesPage() {
                       </p>
                     ) : (
                       <div className="space-y-2">
-                        {quizzes.map((quiz: any) => (
+                        {quizzes.map((quiz) => (
                           <div key={quiz.id} className="bg-white border border-[#e0e0e0] rounded p-3 flex items-center gap-3">
                             <div className="flex-1 min-w-0">
                               <p className="text-xs font-medium text-[#333] truncate">{quiz.title}</p>

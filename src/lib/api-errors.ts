@@ -85,7 +85,6 @@ export function serverError(
   const detail = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
   console.error(`[${relative(context)}] ref=${ref}: ${detail}`);
   const code = options.code ?? "server_error";
-  const base = DEFAULTS[code];
   return userError(code, {
     message: options.message,
     hint:

@@ -258,16 +258,19 @@ export function useResource<T>(key: string, fetcher: Fetcher<T>): {
 
     // Cache is read here, not during render: the server has no sessionStorage,
     // so a render-time read would make the first client render disagree with
-    // the server HTML (hydration mismatch).
+    // the server HTML (hydration mismatch). The state update waits for the next
+    // task so the effect itself stays free of synchronous renders.
     const known = getResource<T>(key);
-    if (known) {
-      setData(known.data);
-      setLoading(false);
-    } else {
-      setLoading(true);
-    }
-
     const needsNetwork = nonce > 0 || !known || !isFresh(key, known.at);
+    queueMicrotask(() => {
+      if (!alive) return;
+      if (known) {
+        setData(known.data);
+        setLoading(false);
+      } else {
+        setLoading(true);
+      }
+    });
     if (!needsNetwork) return () => { alive = false; };
 
     warmResource(key, () => fetcherRef.current())

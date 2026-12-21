@@ -93,11 +93,15 @@ export function checkThrottle(
 
   rec.count += 1;
   if (rec.count > max) {
-    rec.blockedUntil = now + BLOCK_MS;
+    // Block until the current window slides, so the caller can retry as soon
+    // as the request count resets instead of being blocked again right away.
+    const retryAfterMs = Math.max(0, rec.firstAt + windowMs - now);
+    rec.blockedUntil = now + retryAfterMs;
+    const retryAfterSeconds = Math.ceil(retryAfterMs / 1000);
     return {
       blocked: true,
-      retryAfterSeconds: Math.ceil(BLOCK_MS / 1000),
-      message: `Too many requests. Try again in ${Math.ceil(BLOCK_MS / 60000)} minute(s).`,
+      retryAfterSeconds,
+      message: `Too many requests. Try again in ${Math.max(1, Math.ceil(retryAfterMs / 60000))} minute(s).`,
     };
   }
   return { blocked: false };

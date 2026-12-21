@@ -212,6 +212,11 @@ export async function DELETE(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     const id = searchParams.get("id");
     const all = searchParams.get("all") === "true";
+    // A delete must name one notification or ask for all of them. Without
+    // this guard a missing id skipped the filter and wiped every notification.
+    if (!all && !id) {
+      return NextResponse.json({ error: "Notification id is required" }, { status: 400 });
+    }
 
     const admin = await createAdminClient();
     if (admin && isUuid(session.id)) {

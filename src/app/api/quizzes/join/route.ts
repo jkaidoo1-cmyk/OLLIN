@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getQuizByCode, getQuizQuestions, readServerQuizzes } from "@/lib/data";
+import { getQuizByCode, readServerQuizzes } from "@/lib/data";
+import type { Quiz, Question } from "@/lib/types";
 import { serverGetLocalQuizByCode } from "@/lib/server-local";
 import { isEphemeralHost, isLocalRequest } from "@/lib/server-host";
 import { serverError } from "@/lib/api-errors";
@@ -9,7 +10,7 @@ export async function POST(request: NextRequest) {
   try {
     const local = isLocalRequest(request);
     const body = await request.json();
-    const { code, participant_name } = body;
+    const { code } = body;
 
     if (!code || !code.trim()) {
       return NextResponse.json(
@@ -19,7 +20,7 @@ export async function POST(request: NextRequest) {
     }
 
     const norm = code.trim().toUpperCase().replace(/[^A-Za-z0-9]/g, "");
-    let quiz: any = null;
+    let quiz: Quiz | null = null;
 
     // 1. Check Supabase via admin client (handles published quizzes in Supabase)
     try {
@@ -37,12 +38,12 @@ export async function POST(request: NextRequest) {
           // Normalized lookup
           const { data: all, error: allError } = await admin.from("quizzes").select("*");
           if (!allError && all) {
-            sbQuiz = (all || []).find((q: any) =>
+            sbQuiz = (all || []).find((q) =>
               (q.share_code || "").replace(/[^A-Za-z0-9]/g, "").toUpperCase() === norm
             ) || null;
           }
         }
-        if (sbQuiz) quiz = sbQuiz;
+        if (sbQuiz) quiz = sbQuiz as Quiz;
       }
     } catch { /* Supabase optional */ }
 
@@ -83,7 +84,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Get questions: try Supabase first, then file/hardcoded
-    let allQuestions: any[] = [];
+    let allQuestions: Question[] = [];
     try {
       const { createAdminClient } = await import("@/lib/supabase/server");
       const admin = await createAdminClient();

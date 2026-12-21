@@ -32,7 +32,7 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const allAttempts = (await getQuizAttempts(quizId, local)) as any[];
+    const allAttempts = await getQuizAttempts(quizId, local);
     const quizAttempts = allAttempts.filter(
       (a) => a.quiz_id === quizId && a.status !== "in_progress"
     );

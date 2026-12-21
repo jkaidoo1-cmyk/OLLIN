@@ -10,6 +10,30 @@ import { startMarks, timed, timingHeaders } from "@/lib/timing";
 
 const CONFIG_PATH = join(process.cwd(), ".ollin-config.json");
 
+/** One row of the api_keys table / file store. */
+interface ApiKeyRow {
+  id: string;
+  key: string;
+  label?: string | null;
+  provider?: string | null;
+  enabled?: boolean | null;
+  added_at?: string | null;
+  last_used_at?: string | null;
+  last_error?: string | null;
+  last_error_at?: string | null;
+  total_requests?: number | null;
+  total_input_tokens?: number | null;
+  total_output_tokens?: number | null;
+  estimated_cost_usd?: number | null;
+}
+
+/** Shape of the file-mode config store. */
+interface ConfigFile {
+  api_keys: ApiKeyRow[];
+  ai_provider?: string;
+  updated_at?: string;
+}
+
 /**
  * File-mode writes must fail loudly. A read-only filesystem silently losing an
  * API key is indistinguishable from saving it, and the admin only finds out
@@ -46,12 +70,12 @@ function maskKey(key: string): string {
  * this route manages the admin-added key list + usage stats.
  */
 
-async function sbReadKeys(): Promise<any[] | null> {
+async function sbReadKeys(): Promise<ApiKeyRow[] | null> {
   const supabase = await createAdminClient();
   if (!supabase) return null;
   const { data, error } = await supabase.from("api_keys").select("*").order("added_at");
   if (error) throw new Error(error.message);
-  return data || [];
+  return (data || []) as ApiKeyRow[];
 }
 
 // GET — read current key list + usage stats — admin only
@@ -64,7 +88,7 @@ export async function GET(request: NextRequest) {
     const sbKeys = await timed(marks, "keys", () => sbReadKeys());
     if (sbKeys) {
       return NextResponse.json({
-        api_keys: sbKeys.map((k: any) => ({
+        api_keys: sbKeys.map((k) => ({
           id: k.id,
           label: k.label,
           provider: k.provider,
@@ -98,14 +122,14 @@ export async function GET(request: NextRequest) {
         enabled: k.enabled,
         key_preview: maskKey(k.key),
         source: k.id.startsWith("env-") ? "env" : "file",
-        added_at: (k as any).added_at || null,
-        last_used_at: (k as any).last_used_at || null,
-        last_error: (k as any).last_error || null,
-        last_error_at: (k as any).last_error_at || null,
+        added_at: k.added_at || null,
+        last_used_at: k.last_used_at || null,
+        last_error: k.last_error || null,
+        last_error_at: k.last_error_at || null,
         total_requests: k.total_requests,
         total_input_tokens: k.total_input_tokens,
         total_output_tokens: k.total_output_tokens,
-        estimated_cost_usd: (k as any).estimated_cost_usd || 0,
+        estimated_cost_usd: k.estimated_cost_usd || 0,
       })),
       ai_provider: "auto",
       source,
@@ -202,10 +226,10 @@ export async function POST(request: NextRequest) {
     }
 
     // ── File mode (no Supabase) ──
-    let config: any = { api_keys: [], ai_provider: "auto", updated_at: new Date().toISOString() };
+    let config: ConfigFile = { api_keys: [], ai_provider: "auto", updated_at: new Date().toISOString() };
     try {
       if (existsSync(CONFIG_PATH)) {
-        config = JSON.parse(readFileSync(CONFIG_PATH, "utf-8"));
+        config = JSON.parse(readFileSync(CONFIG_PATH, "utf-8")) as ConfigFile;
       }
     } catch { /* ignore */ }
     if (!config.api_keys) config.api_keys = [];
@@ -236,8 +260,8 @@ export async function POST(request: NextRequest) {
     }
 
     if (action === "remove") {
-      const removedKey = config.api_keys.find((k: any) => k.id === body.id);
-      config.api_keys = config.api_keys.filter((k: any) => k.id !== body.id);
+      const removedKey = config.api_keys.find((k) => k.id === body.id);
+      config.api_keys = config.api_keys.filter((k) => k.id !== body.id);
       config.updated_at = new Date().toISOString();
       try {
         writeFileSync(CONFIG_PATH, JSON.stringify(config, null, 2));
@@ -249,7 +273,7 @@ export async function POST(request: NextRequest) {
     }
 
     if (action === "toggle") {
-      const key = config.api_keys.find((k: any) => k.id === body.id);
+      const key = config.api_keys.find((k) => k.id === body.id);
       if (key) {
         // Coerce/absent-proof: an omitted "enabled" flips the current state
         // instead of writing undefined (which disables the key).
@@ -266,7 +290,7 @@ export async function POST(request: NextRequest) {
     }
 
     if (action === "clear_error") {
-      const key = config.api_keys.find((k: any) => k.id === body.id);
+      const key = config.api_keys.find((k) => k.id === body.id);
       if (key) {
         key.last_error = undefined;
         key.last_error_at = undefined;
@@ -282,11 +306,11 @@ export async function POST(request: NextRequest) {
     }
 
     if (action === "record_usage") {
-      const key = config.api_keys.find((k: any) => k.id === body.id);
+      const key = config.api_keys.find((k) => k.id === body.id);
       if (key) {
-        key.total_requests += 1;
-        key.total_input_tokens += body.input_tokens || 0;
-        key.total_output_tokens += body.output_tokens || 0;
+        key.total_requests = (key.total_requests || 0) + 1;
+        key.total_input_tokens = (key.total_input_tokens || 0) + (body.input_tokens || 0);
+        key.total_output_tokens = (key.total_output_tokens || 0) + (body.output_tokens || 0);
         key.last_used_at = new Date().toISOString();
         config.updated_at = new Date().toISOString();
         try { writeFileSync(CONFIG_PATH, JSON.stringify(config, null, 2)); } catch { /* read-only fs */ }

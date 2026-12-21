@@ -29,8 +29,8 @@ export default function LoginPage() {
 
   // Redirected here after a dead session (clearStaleAdminSession).
   useEffect(() => {
-    if (typeof window !== "undefined" && window.location.search.includes("expired=1")) {
-      setError("Your session has expired. Please log in again.");
+    if (window.location.search.includes("expired=1")) {
+      queueMicrotask(() => setError("Your session has expired. Please log in again."));
     }
   }, []);
 

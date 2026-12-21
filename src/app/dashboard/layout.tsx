@@ -27,7 +27,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   // The desktop side menu slides in and out. Remember the last choice.
   useEffect(() => {
     try {
-      if (localStorage.getItem("ollin-side-menu") === "closed") setSideOpen(false);
+      if (localStorage.getItem("ollin-side-menu") === "closed") {
+        queueMicrotask(() => setSideOpen(false));
+      }
     } catch { /* storage blocked */ }
   }, []);
   const setSideMenu = (open: boolean) => {
@@ -78,7 +80,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       try {
         // Shared with the dashboard page, which needs the same answer — one
         // request per page load instead of two 1-2s round trips.
-        const meData = await warmResource<{ ok: boolean; user?: any }>("me", async () => {
+        const meData = await warmResource<{ ok: boolean; user?: { id: string; email?: string | null; full_name?: string | null; role?: string } }>("me", async () => {
           const res = await fetch("/api/auth/me");
           const data = await res.json().catch(() => ({}));
           return { ok: res.ok, ...data };
@@ -112,7 +114,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       }
     };
     getUser();
-  }, [supabase, router]);
+  }, [supabase, router, pathname]);
 
   useEffect(() => {
     const refresh = () => {

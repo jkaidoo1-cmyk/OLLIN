@@ -24,7 +24,6 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const router = useRouter();
   const [authorized, setAuthorized] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [isRealAdmin, setIsRealAdmin] = useState(false);
 
   useEffect(() => {
     const checkAuth = async () => {
@@ -38,7 +37,6 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         const res = await fetch("/api/auth/me");
         const data = await res.json();
         if (res.ok && data.user && data.user.role === "admin") {
-          if (!data.local) setIsRealAdmin(true);
           setAuthorized(true);
           setLoading(false);
           return;

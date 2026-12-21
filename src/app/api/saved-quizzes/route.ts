@@ -59,7 +59,7 @@ async function sbReadSaved(): Promise<SavedQuizLink[] | null> {
   // Supabase returns at most 1000 rows per select. There are more links than
   // that, so read every page; the old single select cut the list at 1000 and
   // made later quizzes look like they were not in Test quizzes.
-  const rows: any[] = [];
+  const rows: SavedQuizLink[] = [];
   const PAGE = 1000;
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await supabase
@@ -72,7 +72,7 @@ async function sbReadSaved(): Promise<SavedQuizLink[] | null> {
     rows.push(...(data || []));
     if (!data || data.length < PAGE) break;
   }
-  return rows.map((r: any) => ({
+  return rows.map((r) => ({
     quiz_id: r.quiz_id,
     course_id: r.course_id,
     saved_at: r.saved_at,
