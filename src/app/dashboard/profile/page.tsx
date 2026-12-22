@@ -481,7 +481,7 @@ export default function ProfilePage() {
           </span>
           {programId && (
             <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-white text-[#006633] text-xs font-medium max-w-[14rem] truncate">
-              {programName || "Program assigned"}
+              {programName || "Programme assigned"}
             </span>
           )}
         </div>

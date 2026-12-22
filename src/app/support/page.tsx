@@ -103,7 +103,7 @@ export default function SupportPage() {
         <span className="tile-icon mb-3">
           <LifeBuoy className="w-5 h-5" />
         </span>
-        <h1 className="greeting">Help desk</h1>
+        <h1 className="greeting">Help &amp; support</h1>
         <p className="greeting-sub mt-1">
           Stuck with a quiz code, your account, or anything else in OLLIN?
           Send a message and the admin will get back to you.

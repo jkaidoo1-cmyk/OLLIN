@@ -557,7 +557,7 @@ export default function AdminCoursesPage() {
             const quizzes = courseQuizzes[course.id] || [];
 
             return (
-              <div key={course.id} className={`bg-white border rounded-lg overflow-hidden ${
+              <div key={`${course.id}-${course.program_id ?? ""}`} className={`bg-white border rounded-lg overflow-hidden ${
                 isPendingAdd ? "border-green-300 bg-green-50/30" :
                 isPendingUpdate ? "border-amber-300 bg-amber-50/30" :
                 isPendingDelete ? "border-red-300 bg-red-50/30 opacity-50" :

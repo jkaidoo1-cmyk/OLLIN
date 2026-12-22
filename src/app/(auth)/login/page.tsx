@@ -77,7 +77,7 @@ export default function LoginPage() {
       }
 
       // Real Supabase session (cookie set by the API route)
-      router.push("/dashboard");
+      router.push(data.user.role === "admin" ? "/admin" : "/dashboard");
       router.refresh();
     } catch {
       // No connection, so the server can't check the password. The account
@@ -173,7 +173,7 @@ export default function LoginPage() {
         </p>
 
         {/* Forgot password — requests land in the admin's inbox */}
-        <div className="mt-5">
+        <div className="mt-5 text-center">
           {!fpOpen ? (
             <button
               type="button"

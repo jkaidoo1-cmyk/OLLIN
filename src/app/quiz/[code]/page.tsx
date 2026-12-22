@@ -1362,7 +1362,7 @@ export default function QuizPage() {
                     className="input-field w-full text-[15px] sm:text-sm resize-y"
                   />
                   <div className="flex items-center justify-between text-[10px] text-[var(--ink-faint)] mt-1">
-                    <span>Theory answer</span>
+                    <span>Your answer</span>
                     <span className="tabular-nums">{(answers[q.id] || "").length}/4000</span>
                   </div>
                   <AnswerPhotoField

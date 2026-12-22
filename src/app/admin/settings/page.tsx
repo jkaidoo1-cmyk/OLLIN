@@ -276,7 +276,7 @@ export default function AdminSettingsPage() {
                         <button
                           onClick={() => handleRemoveKey(k.id)}
                           className="p-1 hover:bg-red-50 rounded"
-                          title="Remove"
+                          title="Remove" aria-label="Remove key"
                         >
                           <Trash2 className="w-3.5 h-3.5 text-red-500" />
                         </button>
@@ -300,7 +300,7 @@ export default function AdminSettingsPage() {
                     <button
                       onClick={() => handleClearError(k.id)}
                       className="text-red-400 hover:text-red-600 p-0.5"
-                      title="Dismiss"
+                      title="Dismiss" aria-label="Dismiss"
                     >
                       <XCircle className="w-3.5 h-3.5" />
                     </button>

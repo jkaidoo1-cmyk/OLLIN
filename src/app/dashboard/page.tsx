@@ -60,7 +60,8 @@ export default function DashboardPage() {
     if (isLocalMode()) {
       const localUser = getLocalUser();
       // Warmed on layout mount — typically already resolved at first paint.
-      const quizList = await loadQuizzes();
+      // Only quizzes this user hosts, same rule as the deployed branch.
+      const quizList = (await loadQuizzes()).filter((q) => !localUser || q.host_id === localUser.id);
       const attempts: QuizAttempt[] = [];
       for (const q of quizList) {
         attempts.push(...getLocalAttempts(q.id));
