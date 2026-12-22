@@ -8,7 +8,7 @@ import { isLocalMode, getLocalQuizByCode, getLocalQuestions, getLocalUser } from
 import { getCurrentUser } from "@/lib/current-user";
 import { Quiz, Question, QuizAttempt } from "@/lib/types";
 import { Clock, Send, CheckCircle, AlertCircle, User, WifiOff, Camera, X } from "lucide-react";
-import { BrandMark, BrandSpinner } from "@/components/Logo";
+import { Brand, BrandSpinner } from "@/components/Logo";
 import { QuestionFigure } from "@/components/QuestionFigure";
 import { groupQuestions, printsContext } from "@/lib/question-groups";
 import { useToast } from "@/components/ui/toast";
@@ -759,8 +759,7 @@ export default function QuizPage() {
       <div className="min-h-screen flex flex-col">
         <header className="app-topbar">
           <div className="app-column h-16 flex items-center gap-2">
-            <BrandMark />
-            <span className="brand-word">Ollin</span>
+            <Brand />
           </div>
         </header>
         <div className="flex-1 flex items-center justify-center">
@@ -775,8 +774,7 @@ export default function QuizPage() {
       <div className="min-h-screen flex flex-col">
         <header className="app-topbar">
           <div className="app-column h-16 flex items-center gap-2">
-            <BrandMark />
-            <span className="brand-word">Ollin</span>
+            <Brand />
           </div>
         </header>
         <div className="flex-1 flex items-center justify-center px-4">
@@ -798,8 +796,7 @@ export default function QuizPage() {
       <div className="min-h-screen flex flex-col">
         <header className="app-topbar">
           <div className="app-column h-16 flex items-center gap-2">
-            <BrandMark />
-            <span className="brand-word">Ollin</span>
+            <Brand />
           </div>
         </header>
         <div className="flex-1 flex items-center justify-center">
@@ -816,8 +813,7 @@ export default function QuizPage() {
       <div className="min-h-screen flex flex-col">
         <header className="app-topbar">
           <div className="app-column h-16 flex items-center gap-2">
-            <BrandMark />
-            <span className="brand-word">Ollin</span>
+            <Brand />
           </div>
         </header>
         <div className="flex-1 flex items-center justify-center px-4">
@@ -845,8 +841,7 @@ export default function QuizPage() {
       <div className="min-h-screen flex flex-col">
         <header className="app-topbar">
           <div className="app-column h-16 flex items-center gap-2">
-            <BrandMark />
-            <span className="brand-word">Ollin</span>
+            <Brand />
           </div>
         </header>
         <div className="flex-1 flex items-center justify-center px-4">
@@ -874,8 +869,7 @@ export default function QuizPage() {
         <header className="app-topbar">
           <div className="app-column h-16 flex items-center">
             <Link href="/" className="flex items-center gap-2 no-underline">
-              <BrandMark />
-              <span className="brand-word">Ollin</span>
+              <Brand />
             </Link>
           </div>
         </header>
@@ -977,8 +971,7 @@ export default function QuizPage() {
       <div className="min-h-screen flex flex-col">
         <header className="app-topbar">
           <div className="app-column h-16 flex items-center gap-2">
-            <BrandMark />
-            <span className="brand-word">Ollin</span>
+            <Brand />
             <span className="text-xs font-semibold text-[var(--ink-muted)] ml-1">Quiz complete</span>
           </div>
         </header>

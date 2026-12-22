@@ -400,14 +400,32 @@ a:hover { text-decoration: none; }
   font-weight: 800;
   letter-spacing: -0.04em;
   color: var(--primary-strong);
-  margin-left: -0.1rem;
+}
+.brand-stack {
+  display: inline-flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.02rem;
+  /* Sits a little below the mark's centre so "Ollin" lines up with the ring
+     and the tagline stays near the bottom of the mark. The smaller gap shortens
+     the stack, so the shift is smaller to keep "Ollin" in the same place. */
+  transform: translateY(1.5px);
+}
+.brand-tagline {
+  font-size: 0.56rem;
+  line-height: 1;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  color: var(--ink-muted);
+  white-space: nowrap;
+  padding-left: 0.02rem;
 }
 .brand-spinner {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 1rem;
-  height: 1rem;
+  width: 1.2rem;
+  height: 1.2rem;
   color: var(--primary-strong);
 }
 
@@ -420,13 +438,23 @@ a:hover { text-decoration: none; }
   animation: brand-spinner-rotate 1.5s linear infinite;
 }
 
+/* The dot falls to the bottom of the ring, squashes on the hit, then rises
+   back up and slows down, like a ball under gravity. Each cycle has bounces
+   of different heights and lengths, so the motion does not feel metronomic. */
+.brand-spinner-dot {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: brand-spinner-bounce 2.4s infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .brand-spinner-ring { animation: none; }
+  .brand-spinner-dot { animation: none; }
 }
 /* Sizes for the spinner: the base rule sets 1rem, which beats a Tailwind
    `w-*` utility (unlayered CSS outranks layered utilities), so bigger marks
    come from these classes instead. */
-.brand-spinner-lg { width: 1.75rem; height: 1.75rem; }
+.brand-spinner-lg { width: 2.1rem; height: 2.1rem; }
 
 .brand-spinner svg {
   width: 100%;
@@ -437,6 +465,51 @@ a:hover { text-decoration: none; }
 @keyframes brand-spinner-rotate {
   from { transform: rotate(0deg); }
   to { transform: rotate(360deg); }
+}
+@keyframes brand-spinner-bounce {
+  /* drop from the top */
+  0% {
+    transform: translate(0px, -3.9px) scale(1, 1);
+    animation-timing-function: cubic-bezier(0.45, 0, 0.95, 0.55);
+  }
+  16% {
+    transform: translate(0px, 3.9px) scale(1, 1);
+    animation-timing-function: ease-out;
+  }
+  19% {
+    transform: translate(0px, 3.9px) scale(1.18, 0.74);
+    animation-timing-function: cubic-bezier(0.1, 0.55, 0.35, 1);
+  }
+  /* low bounce */
+  36% {
+    transform: translate(0.5px, -2.1px) scale(1, 1);
+    animation-timing-function: cubic-bezier(0.5, 0, 0.9, 0.6);
+  }
+  52% {
+    transform: translate(0.5px, 3.9px) scale(1, 1);
+    animation-timing-function: ease-out;
+  }
+  55% {
+    transform: translate(0.5px, 3.9px) scale(1.15, 0.76);
+    animation-timing-function: cubic-bezier(0.15, 0.5, 0.4, 1);
+  }
+  /* medium bounce, slightly off-centre */
+  72% {
+    transform: translate(-0.4px, -3.3px) scale(1, 1);
+    animation-timing-function: cubic-bezier(0.45, 0, 0.95, 0.55);
+  }
+  87% {
+    transform: translate(-0.4px, 3.9px) scale(1, 1);
+    animation-timing-function: ease-out;
+  }
+  90% {
+    transform: translate(-0.4px, 3.9px) scale(1.14, 0.78);
+    animation-timing-function: cubic-bezier(0.15, 0.45, 0.45, 1);
+  }
+  /* back to the top, ready for the next drop */
+  100% {
+    transform: translate(0px, -3.9px) scale(1, 1);
+  }
 }
 
 .icon-btn {

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { BrandMark } from "@/components/Logo";
+import { Brand } from "@/components/Logo";
 import { BottomNav } from "@/components/BottomNav";
 import { Sidebar } from "@/components/Sidebar";
 import { usePathname, useRouter } from "next/navigation";
@@ -237,8 +237,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         <header className="app-topbar">
           <div className="app-column h-16 flex items-center justify-between">
             <Link href="/dashboard" className="flex items-center gap-2 no-underline">
-              <BrandMark />
-              <span className="brand-word">Ollin</span>
+              <Brand />
             </Link>
 
             <div className="flex items-center gap-2.5">

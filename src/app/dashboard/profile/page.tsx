@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AtSign, ChevronDown, ChevronRight, Download, Eye, EyeOff, GraduationCap, KeyRound, LifeBuoy, Loader2, LogOut, UserRound } from "lucide-react";
+import { ChevronDown, ChevronRight, Download, Eye, EyeOff, GraduationCap, KeyRound, LifeBuoy, Loader2, LogOut, UserRound } from "lucide-react";
 import { BrandSpinner } from "@/components/Logo";
 import { useToast } from "@/components/ui/toast";
 import { useRouter } from "next/navigation";
@@ -467,21 +467,22 @@ export default function ProfilePage() {
             <p className="text-sm text-white/70 truncate">{me.email}</p>
           </div>
         </div>
-        <div className="relative flex flex-wrap gap-1.5 mt-4">
-          {/* An admin has no class year — showing "Year 1" was noise. */}
+        <div className="relative flex flex-wrap items-center gap-1.5 mt-4">
+          {/* An admin has no class year — showing "Year 1" was noise.
+              The student's course sits on the same line as the year. */}
           {me.role !== "admin" && (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/15 text-white text-xs font-medium">
-              <GraduationCap className="w-3 h-3" />
-              Year {year}
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/15 text-white text-xs font-medium min-w-0 max-w-full">
+              <GraduationCap className="w-3 h-3 shrink-0" />
+              <span className="truncate">
+                Year {year}
+                {programId && <> · {programName || "Programme assigned"}</>}
+              </span>
             </span>
           )}
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/15 text-white text-xs font-medium capitalize">
-            <AtSign className="w-3 h-3" />
-            {me.role}
-          </span>
-          {programId && (
-            <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-white text-[#006633] text-xs font-medium max-w-[14rem] truncate">
-              {programName || "Programme assigned"}
+          {/* The student tag is not shown: students are the default role. */}
+          {me.role !== "student" && (
+            <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-white/15 text-white text-xs font-medium capitalize">
+              {me.role}
             </span>
           )}
         </div>

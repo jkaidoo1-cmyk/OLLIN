@@ -6,7 +6,7 @@ import Link from "next/link";
 import { enableLocalMode } from "@/lib/local";
 import { clearResourceCache } from "@/lib/prefetch";
 import { clearOfflineData } from "@/lib/offline";
-import { BrandMark, BrandSpinner } from "@/components/Logo";
+import { Brand, BrandSpinner } from "@/components/Logo";
 import { Eye, EyeOff } from "lucide-react";
 import { MIN_PASSWORD_LENGTH, PASSWORD_HINT, passwordProblem } from "@/lib/password-policy";
 import { usePendingAction } from "@/lib/use-pending-action";
@@ -105,8 +105,7 @@ export default function SignupPage() {
       <header className="app-topbar">
         <div className="app-column h-16 flex items-center justify-between">
           <Link href="/" className="flex items-center gap-2 no-underline">
-            <BrandMark />
-            <span className="brand-word">Ollin</span>
+            <Brand />
           </Link>
           <Link href="/login" className="section-link">
             Log in

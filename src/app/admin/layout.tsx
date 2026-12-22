@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { LogOut } from "lucide-react";
 import { isAdmin, clearStaleAdminSession } from "@/lib/admin";
-import { BrandMark, BrandSpinner } from "@/components/Logo";
+import { Brand, BrandSpinner } from "@/components/Logo";
 import { isLocalMode, disableLocalMode, clearLocalUser } from "@/lib/local";
 
 const adminNav = [
@@ -95,8 +95,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         <div className="max-w-6xl mx-auto px-4 sm:px-6 min-h-14 flex flex-wrap items-center py-1 sm:py-0 sm:h-14">
           {/* Logo — fixed left */}
           <Link href="/admin" className="flex items-center gap-2 no-underline shrink-0">
-            <BrandMark />
-            <span className="brand-word">Ollin</span>
+            <Brand />
             <span className="text-[10px] bg-[var(--primary-soft)] border border-[#cfe3d6] px-2 py-0.5 rounded-full text-[var(--primary-strong)] font-semibold ml-1">Admin</span>
           </Link>
 

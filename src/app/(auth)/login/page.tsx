@@ -7,7 +7,7 @@ import { enableLocalMode } from "@/lib/local";
 import { clearResourceCache } from "@/lib/prefetch";
 import { clearOfflineData, markOfflineOwner } from "@/lib/offline";
 import { rememberSession, recallSession } from "@/lib/offline-session";
-import { BrandMark, BrandSpinner } from "@/components/Logo";
+import { Brand, BrandSpinner } from "@/components/Logo";
 import { Eye, EyeOff } from "lucide-react";
 import { usePendingAction } from "@/lib/use-pending-action";
 
@@ -100,8 +100,7 @@ export default function LoginPage() {
       <header className="app-topbar">
         <div className="app-column h-16 flex items-center justify-between">
           <Link href="/" className="flex items-center gap-2 no-underline">
-            <BrandMark />
-            <span className="brand-word">Ollin</span>
+            <Brand />
           </Link>
           <Link href="/signup" className="section-link">Sign up</Link>
         </div>

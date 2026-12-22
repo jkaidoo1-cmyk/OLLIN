@@ -47,6 +47,20 @@ export function BrandMark({ className = "", onDark = false }: { className?: stri
   );
 }
 
+/** Brand lockup: the ring mark, the name "Ollin", and the small tagline
+ *  "@ FAWOHODIE" tucked under the name beside the lower part of the mark. */
+export function Brand({ wordClassName = "" }: { wordClassName?: string }) {
+  return (
+    <span className="inline-flex items-center">
+      <BrandMark />
+      <span className="brand-stack">
+        <span className={`brand-word ${wordClassName}`.trim()}>Ollin</span>
+        <span className="brand-tagline">@ FAWOHODIE</span>
+      </span>
+    </span>
+  );
+}
+
 export function BrandSpinner({ className = "" }: { className?: string }) {
   const radius = 8.8;
   const width = 2.9;
@@ -54,8 +68,8 @@ export function BrandSpinner({ className = "" }: { className?: string }) {
   return (
     <span className={`brand-spinner ${className}`} role="status" aria-label="Loading">
       <svg viewBox={`0 0 ${VIEW} ${VIEW}`} fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-        {/* Only the notched ring turns; the centre dot holds still, so the mark
-            reads as the logo spinning around its own core. */}
+        {/* Only the notched ring turns; the centre dot bounces inside it under
+            gravity, so the mark reads as the logo spinning around its core. */}
         <g className="brand-spinner-ring">
           <path
             d={ringArc(radius, 133, 59)}
@@ -66,7 +80,9 @@ export function BrandSpinner({ className = "" }: { className?: string }) {
             opacity="0.9"
           />
         </g>
-        <circle cx={VIEW / 2} cy={VIEW / 2} r={3.2} fill="#3CC46F" />
+        <g className="brand-spinner-dot">
+          <circle cx={VIEW / 2} cy={VIEW / 2} r={3.2} fill="#3CC46F" />
+        </g>
       </svg>
     </span>
   );

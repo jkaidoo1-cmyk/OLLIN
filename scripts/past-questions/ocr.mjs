@@ -1,14 +1,15 @@
 /**
  * Past-question pipeline: scanned pages → questions with answers.
  *
- * Many papers in the archive have no text layer: every page is one photograph.
- * pdfjs gives nothing for those files, so this module lifts the picture out of
- * each page, turns it into a JPEG with sharp, and sends it to a Gemini key with
- * the same exam-extraction prompt the site uses for an uploaded image. One call
- * per page returns the questions AND their answers, so no second AI pass is
- * needed.
+ * Many papers in the archive have no text layer: every page is a picture or a
+ * set of drawn words and lines. pdfjs gives nothing for those files, so this
+ * module draws each page as a full-page JPEG with page-render.mjs, and sends it
+ * to a Gemini key with the same exam-extraction prompt the site uses for an
+ * uploaded image. Drawing the page keeps every detail on it; lifting the
+ * picture stored in the page lost pages that hold no single picture.
  *
- * Results are cached per file in .cache/ocrq, so a re-run costs nothing.
+ * Results are cached per file in .cache/ocrq under an "r-" prefix (rendered
+ * pages), so a re-run costs nothing and the old picture cache is not reused.
  */
 
 import { createHash } from "node:crypto";
@@ -16,7 +17,7 @@ import { createRequire } from "node:module";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import sharp from "sharp";
+import { renderPage } from "./page-render.mjs";
 import { loadKeys } from "./ai.mjs";
 
 const require = createRequire(import.meta.url);
@@ -43,49 +44,9 @@ async function loadPdfjs() {
   return pdfjsPromise;
 }
 
-/** One page's pictures as JPEG buffers, biggest first. */
-async function pageImages(pdfjs, page) {
-  const list = await page.getOperatorList();
-  const names = [];
-  for (let i = 0; i < list.fnArray.length; i++) {
-    const fn = list.fnArray[i];
-    if (fn !== pdfjs.OPS.paintImageXObject && fn !== pdfjs.OPS.paintInlineImageXObject) continue;
-    const arg = list.argsArray[i][0];
-    if (typeof arg === "string") names.push(arg);
-    else if (arg && arg.width && arg.data) names.push(arg);
-  }
-
-  const out = [];
-  for (const name of names) {
-    let img = typeof name === "string" ? null : name;
-    if (!img) {
-      try {
-        img = await new Promise((resolve) => {
-          const got = page.objs.get(name, resolve);
-          if (got && got.width) resolve(got);
-        });
-      } catch {
-        continue;
-      }
-    }
-    if (!img || !img.width || !img.height || !img.data) continue;
-    if (img.width * img.height < 20_000) continue; // a logo or a rule, not a page
-
-    const channels = img.kind === 1 ? 1 : img.kind === 2 ? 3 : 4;
-    try {
-      const buf = await sharp(Buffer.from(img.data), {
-        raw: { width: img.width, height: img.height, channels },
-      })
-        .resize({ width: Math.min(img.width, MAX_WIDTH), withoutEnlargement: true })
-        .jpeg({ quality: 84 })
-        .toBuffer();
-      out.push({ buf, area: img.width * img.height });
-    } catch {
-      /* a picture sharp cannot open is skipped */
-    }
-  }
-  out.sort((a, b) => b.area - a.area);
-  return out.slice(0, 2).map((o) => o.buf);
+/** Draw the whole page as one full-page JPEG. */
+async function pageImage(page) {
+  return [await renderPage(page, { width: MAX_WIDTH, quality: 84 })];
 }
 
 export const PROMPT = `This image is one page of a university exam paper, past paper or quiz.
@@ -186,6 +147,11 @@ function repairQuestionsArray(text) {
   return { questions: JSON.parse(`[${items.join(",")}]`), subject: "" };
 }
 
+/** A stray backslash (for example a LaTeX \\( ) is not valid JSON: fix it first. */
+export function repairJsonEscapes(text) {
+  return String(text).replace(/\\(?!["\\/bfnrt]|u[0-9a-fA-F]{4})/g, "\\\\");
+}
+
 export function parseQuestions(raw) {
   let text = String(raw)
     .replace(/^```json\s*/i, "")
@@ -197,7 +163,8 @@ export function parseQuestions(raw) {
   try {
     const last = text.lastIndexOf("}");
     const body = last > 0 ? text.slice(0, last + 1) : text;
-    const parsed = JSON.parse(body);
+    let parsed;
+    try { parsed = JSON.parse(body); } catch { parsed = JSON.parse(repairJsonEscapes(body)); }
     return {
       questions: Array.isArray(parsed.questions) ? parsed.questions : [],
       subject: typeof parsed.subject === "string" ? parsed.subject.trim() : "",
@@ -417,7 +384,7 @@ export async function extractExamPages(buffer, options = {}) {
   if (!keys.length) throw new Error("no Gemini key for the scan reader");
 
   const hash = createHash("sha1").update(buffer).digest("hex").slice(0, 16);
-  const cacheFile = join(CACHE_DIR, `${hash}.json`);
+  const cacheFile = join(CACHE_DIR, `r-${hash}.json`);
   if (existsSync(cacheFile)) {
     const cached = JSON.parse(readFileSync(cacheFile, "utf8"));
     return {
@@ -441,19 +408,18 @@ export async function extractExamPages(buffer, options = {}) {
   let keyIndex = Number(options.keyOffset) || 0;
   const total = Math.min(doc.numPages, MAX_PAGES);
   try {
-    // One picture per page, then a few pages per request: a request costs a
-    // round trip whatever it carries, and a whole page is one picture.
+    // One drawn page per sheet, then a few pages per request: a request costs
+    // a round trip whatever it carries, and a whole page is one picture.
     const shots = [];
     for (let p = 1; p <= total; p++) {
       const page = await doc.getPage(p);
-      let images = [];
       try {
-        images = await pageImages(pdfjs, page);
+        shots.push({ n: p, buf: await renderPage(page, { width: MAX_WIDTH, quality: 84 }) });
       } catch {
-        images = [];
+        /* a page that will not draw is skipped, not taken from a picture */
+      } finally {
+        page.cleanup();
       }
-      page.cleanup();
-      if (images.length) shots.push({ n: p, buf: images[0] });
     }
 
     const BATCH = Number(process.env.OLLIN_OCR_BATCH || 4);
@@ -467,7 +433,7 @@ export async function extractExamPages(buffer, options = {}) {
       while (nextChunk < chunks.length) {
         const chunk = chunks[nextChunk++];
         // Each finished batch is kept, so a stopped run starts where it stopped.
-        const partFile = join(CACHE_DIR, `${hash}-p${chunk[0].n}.json`);
+        const partFile = join(CACHE_DIR, `r-${hash}-p${chunk[0].n}.json`);
         let part = existsSync(partFile) ? JSON.parse(readFileSync(partFile, "utf8")) : null;
         if (!part) {
           for (let attempt = 0; attempt <= keys.length && !part; attempt++) {

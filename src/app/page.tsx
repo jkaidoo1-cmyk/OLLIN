@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, ClipboardList, Plus, Share2, Sparkles } from "lucide-react";
-import { BrandMark } from "@/components/Logo";
+import { ArrowRight, BookOpen, ClipboardList, Plus, Share2, Sparkles } from "lucide-react";
+import { Brand, BrandMark } from "@/components/Logo";
 import { isLocalMode, getLocalUser } from "@/lib/local";
 
 export default function Home() {
@@ -28,8 +28,7 @@ export default function Home() {
       <header className="app-topbar">
         <div className="app-column landing-column h-16 flex items-center justify-between">
           <Link href="/" className="flex items-center gap-2 no-underline">
-            <BrandMark />
-            <span className="brand-word">Ollin</span>
+            <Brand />
           </Link>
 
           <div className="flex items-center gap-3">
@@ -45,15 +44,10 @@ export default function Home() {
           <div>
             <h1 className="greeting">Turn your notes into a quiz.</h1>
             <p className="greeting-sub">
-              Make a quiz, or jump into one with a code.
+              Make a quiz, jump in with a code, or take free test quizzes from
+              past questions for your courses.
             </p>
 
-            <div className="mt-5 flex flex-col gap-2 landing-cta">
-              <Link href={authed ? "/dashboard" : "/login"} className="btn-primary w-full">
-                {authed ? "Go to dashboard" : "Get started"}
-                <ArrowRight className="w-4 h-4" />
-              </Link>
-            </div>
           </div>
 
           <Link href={authed ? "/dashboard/create" : "/login"} className="hero-card block no-underline">
@@ -66,20 +60,24 @@ export default function Home() {
           </Link>
         </div>
 
-        <div className="grid grid-cols-2 gap-3 mt-4 landing-stats">
-          {[
-            { value: "3", label: "Steps to publish", dot: "#1f9d63" },
-            { value: "1", label: "Code to share", dot: "#3b6fd4" },
-            { value: "60s", label: "To set it up", dot: "#e9a13b" },
-            { value: "Free", label: "For students", dot: "#1f9d63" },
-          ].map((stat) => (
-            <div key={stat.label} className="stat-tile">
-              <span className="stat-dot" style={{ background: stat.dot }} />
-              <p className="stat-value">{stat.value}</p>
-              <p className="stat-label">{stat.label}</p>
-            </div>
-          ))}
-        </div>
+        {/* Test quizzes are free practice runs for the student's own courses. */}
+        <Link
+          href={authed ? "/dashboard/test-quizzes" : "/login"}
+          className="list-card flex items-center gap-3 px-4 py-3.5 mt-4 no-underline hover:bg-[#fafafa] transition-colors"
+        >
+          <span className="tile-icon shrink-0">
+            <BookOpen className="w-5 h-5" />
+          </span>
+          <span className="flex-1 min-w-0">
+            <span className="block text-sm font-bold text-[var(--ink)]">
+              Free test quizzes from past questions for your courses
+            </span>
+            <span className="block text-xs text-[var(--ink-muted)] mt-0.5">
+              Sign in and take practice quizzes. Retake them as often as you like.
+            </span>
+          </span>
+          <ArrowRight className="w-4 h-4 shrink-0 text-[var(--ink-faint)]" />
+        </Link>
 
         <div className="mt-7">
           <div className="section-head">
@@ -108,7 +106,7 @@ export default function Home() {
 
       <footer className="border-t border-[var(--border)] bg-[var(--surface)]">
         <div className="app-column landing-column py-6">
-          <div className="flex items-center gap-2 mb-3">
+          <div className="flex items-center gap-0.5 mb-3">
             <BrandMark />
             <span className="brand-word text-base">Ollin</span>
           </div>

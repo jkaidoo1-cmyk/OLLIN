@@ -4,7 +4,7 @@ import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, User, Ticket } from "lucide-react";
-import { BrandMark, BrandSpinner } from "@/components/Logo";
+import { Brand, BrandSpinner } from "@/components/Logo";
 import { BottomNav } from "@/components/BottomNav";
 import { Sidebar } from "@/components/Sidebar";
 import { usePendingAction } from "@/lib/use-pending-action";
@@ -81,8 +81,7 @@ export function JoinForm({ initialUser }: { initialUser: { name: string } | null
         <header className="app-topbar">
           <div className="app-column h-16 flex items-center justify-between">
             <Link href="/dashboard" className="flex items-center gap-2 no-underline">
-              <BrandMark />
-              <span className="brand-word">Ollin</span>
+              <Brand />
             </Link>
           </div>
         </header>
@@ -151,8 +150,7 @@ export function JoinForm({ initialUser }: { initialUser: { name: string } | null
       <header className="app-topbar">
         <div className="app-column h-16 flex items-center justify-between">
           <Link href="/" className="flex items-center gap-2 no-underline">
-            <BrandMark />
-            <span className="brand-word">Ollin</span>
+            <Brand />
           </Link>
           <Link href="/login" className="section-link">
             Log in

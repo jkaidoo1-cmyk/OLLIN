@@ -15,7 +15,7 @@ import {
   UserRound,
   X,
 } from "lucide-react";
-import { BrandMark } from "@/components/Logo";
+import { Brand } from "@/components/Logo";
 
 const mainItems = [
   { href: "/dashboard", label: "Home", icon: House },
@@ -59,8 +59,7 @@ export function Sidebar({
     <aside className={`desktop-sidebar${open ? " open" : ""}`} aria-label="Main" aria-hidden={!open}>
       <div className="side-head">
         <Link href="/dashboard" className="side-brand no-underline">
-          <BrandMark />
-          <span className="brand-word">Ollin</span>
+          <Brand />
         </Link>
         <button type="button" className="icon-btn side-close" onClick={onClose} aria-label="Hide menu">
           <X className="w-[18px] h-[18px]" />
