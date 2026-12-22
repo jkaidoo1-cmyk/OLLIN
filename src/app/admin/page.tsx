@@ -84,7 +84,7 @@ export default function AdminOverviewPage() {
       // requirement for both the all-list and per-quiz reads.
       let totalAttempts = 0;
       try {
-        const attRes = await fetch(`/api/attempts`);
+        const attRes = await fetch(`/api/attempts`, { headers: fetchHeaders });
         if (attRes.ok) {
           const attData = await attRes.json();
           totalAttempts = (attData.attempts || []).length;

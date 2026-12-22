@@ -259,7 +259,7 @@ export default function AdminQuizzesPage() {
                   onClick={() => toggleExpand(quiz.id)}
                 >
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-[#333] truncate">{quiz.title}</p>
+                    <p className="text-sm font-medium text-[#333] break-words sm:truncate">{quiz.title}</p>
                     <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
                       <span className="text-xs text-[#999] font-mono whitespace-nowrap">{quiz.share_code}</span>
                       <span className="text-xs text-[#999] flex items-center gap-1 whitespace-nowrap">

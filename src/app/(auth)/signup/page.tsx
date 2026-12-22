@@ -230,7 +230,7 @@ export default function SignupPage() {
 
           <div>
             <label htmlFor="signup-year-input" className="block text-xs font-semibold text-[var(--ink-soft)] mb-1.5">
-              Class year
+              Class year <span className="font-normal text-[var(--ink-muted)]">(optional)</span>
             </label>
             <select
               id="signup-year-input"
