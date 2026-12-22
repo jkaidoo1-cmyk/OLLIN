@@ -9,20 +9,8 @@ import {
   Notification,
 } from "@/lib/local";
 import { useResource } from "@/lib/prefetch";
-import { Bell, BookOpen, BarChart3, Info, Trash2 } from "lucide-react";
+import { Bell, Trash2 } from "lucide-react";
 import { SkeletonPanel } from "@/components/Skeleton";
-
-const typeIcons: Record<string, typeof Bell> = {
-  quiz: BookOpen,
-  result: BarChart3,
-  system: Info,
-};
-
-const typeColors: Record<string, string> = {
-  quiz: "text-blue-600 bg-blue-50",
-  result: "text-green-600 bg-green-50",
-  system: "text-[#666] bg-[#f0f0f0]",
-};
 
 export default function NotificationsPage() {
   // First paint reads the warmed cache; the "notifications-updated" event
@@ -95,7 +83,6 @@ export default function NotificationsPage() {
         <div className="list-card">
           <div className="divide-y divide-[#e0e0e0]">
             {notifications.map((notif) => {
-              const Icon = typeIcons[notif.type] || Bell;
               return (
                 <div
                   key={notif.id}
@@ -103,9 +90,13 @@ export default function NotificationsPage() {
                     !notif.read ? "bg-[#f8fdf8]" : ""
                   }`}
                 >
-                  <div className={`w-10 h-10 rounded-[14px] flex items-center justify-center flex-shrink-0 mt-0.5 ${typeColors[notif.type]}`}>
-                    <Icon className="w-[18px] h-[18px]" />
-                  </div>
+                  <img
+                    src="/notification-avatar.webp"
+                    alt=""
+                    width={40}
+                    height={40}
+                    className="w-10 h-10 rounded-full object-contain flex-shrink-0 mt-0.5 bg-white"
+                  />
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2">
                       <p className={`text-sm font-medium text-[#333] ${!notif.read ? "font-semibold" : ""}`}>
