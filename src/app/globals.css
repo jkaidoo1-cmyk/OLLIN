@@ -411,6 +411,22 @@ a:hover { text-decoration: none; }
      the stack, so the shift is smaller to keep "Ollin" in the same place. */
   transform: translateY(1.5px);
 }
+.fawhodie-lockup {
+  display: inline-flex;
+  /* Same 42px mark width as the Ollin logo in the footer. */
+  width: 42px;
+  flex-shrink: 0;
+  /* Same forest green as the Ollin ring. */
+  color: var(--primary-strong);
+}
+.fawhodie-lockup svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.fawhodie-lockup text {
+  fill: var(--ink-muted);
+}
 .brand-tagline {
   font-size: 0.56rem;
   line-height: 1;
