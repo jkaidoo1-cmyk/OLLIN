@@ -21,9 +21,18 @@ export function isNetworkError(err: unknown): boolean {
     msg.includes("load failed") ||
     msg.includes("networkerror") ||
     msg.includes("network request failed") ||
-    msg.includes("fetch failed")
+    msg.includes("network connection was lost") ||
+    msg.includes("fetch failed") ||
+    msg.includes("err_connection") ||
+    msg.includes("err_internet") ||
+    msg.includes("connection reset") ||
+    msg.includes("connection closed")
   );
 }
+
+/** Message for an answer that was cut off before the server finished. */
+export const CONNECTION_LOST_MESSAGE =
+  "The connection broke before the answer came back. Check your connection and try again.";
 
 /**
  * Turn whatever was thrown into one sentence a person can act on.
@@ -115,9 +124,17 @@ export async function readApiResult<T = Record<string, unknown>>(
   const tail = buffer.trim();
   if (tail) lastLine = tail;
   if (!lastLine) {
-    throw new Error("The server stopped before it finished. Please try again.");
+    // The stream closed with no result line: the link dropped before the
+    // server could answer, or the server stopped. Say it is a connection issue.
+    throw new Error(CONNECTION_LOST_MESSAGE);
   }
 
-  const envelope = JSON.parse(lastLine) as { status?: number; body?: T };
+  let envelope: { status?: number; body?: T };
+  try {
+    envelope = JSON.parse(lastLine) as { status?: number; body?: T };
+  } catch {
+    // A half-received final line means the connection broke mid-answer.
+    throw new Error(CONNECTION_LOST_MESSAGE);
+  }
   return { status: envelope.status ?? 200, body: (envelope.body ?? {}) as T };
 }

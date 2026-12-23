@@ -168,7 +168,28 @@ async function handle(request: NextRequest) {
         { status: 429, headers: { "Retry-After": String(limit.retryAfterSeconds) } }
       );
     }
-    const body = await request.json();
+    let body: {
+      material_text?: string;
+      file_data?: string;
+      file_type?: string;
+      file_name?: string;
+      question_count?: number;
+      question_types?: string[];
+      mode?: string;
+      custom_instructions?: string;
+    };
+    try {
+      body = await request.json();
+    } catch {
+      // A cut-off or empty body means the upload did not arrive in full.
+      return NextResponse.json(
+        {
+          error:
+            "The request was cut off before it reached the server. Check your connection and try again.",
+        },
+        { status: 400 }
+      );
+    }
     const {
       material_text,
       file_data,
@@ -208,7 +229,7 @@ async function handle(request: NextRequest) {
       if (hasExamFile && file_type.startsWith("image/")) {
         isImage = true; // vision-capable provider reads the image directly
       } else if (hasExamFile) {
-        const extracted = await extractTextFromBase64(file_data, file_type, file_name);
+        const extracted = await extractTextFromBase64(file_data, file_type, file_name || "document");
         if (extracted.error && !extracted.text) {
           return NextResponse.json({ error: extracted.error }, { status: 400 });
         }
@@ -380,7 +401,7 @@ async function handle(request: NextRequest) {
       if (isImageType) {
         isImage = true;
       } else {
-        const extracted = await extractTextFromBase64(file_data, file_type, file_name);
+        const extracted = await extractTextFromBase64(file_data, file_type, file_name || "document");
 
         if (extracted.error && !extracted.text) {
           return NextResponse.json(

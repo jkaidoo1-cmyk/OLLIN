@@ -7,6 +7,7 @@ import { generateQuizCode } from "@/lib/utils";
 import { readApiResult, statusMessage, toUserMessage } from "@/lib/client-errors";
 import { isLocalMode, addLocalQuiz, getLocalUser } from "@/lib/local";
 import { cleanText } from "@/lib/utils";
+import { prepareUpload } from "@/lib/client-extract";
 import { invalidateResource } from "@/lib/prefetch";
 import { Quiz, Course } from "@/lib/types";
 import { FigureEditor } from "@/components/FigureEditor";
@@ -61,6 +62,12 @@ const nowMs = () => Date.now();
 
 /** Placeholder titles produced when the model gives no title of its own. */
 const GENERIC_TITLES = new Set(["material analysis", "untitled quiz", "quiz"]);
+
+// The host caps each request at 4.5 MB, so big files are read in the browser:
+// PDF, DOCX and TXT become plain text, and photos and scanned PDFs become one
+// small JPEG. This cap only stops files that are too big to open in the browser.
+const MAX_UPLOAD_MB = 25;
+const MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024;
 
 /** A stable draft id: reused by retries, replaced after a successful save. */
 function freshDraftId(): string {
@@ -281,48 +288,41 @@ export default function CreateQuizPage() {
     fetchCourses();
   }, []);
 
-  // File upload → base64
+  // File upload → prepared in the browser (text for documents, a small JPEG
+  // for photos and scans), so the request body stays small.
   const handleFileUpload = async (file: File) => {
-    setMaterialFile(file);
-    setMaterialTitle(file.name.replace(/\.[^/.]+$/, ""));
-    setExtractWarning("");
-
-    if (file.type === "text/plain" || file.name.endsWith(".txt")) {
-      const text = await file.text();
-      setMaterialText(text);
+    if (file.size > MAX_UPLOAD_BYTES) {
+      setMaterialFile(null);
+      setMaterialFileBase64("");
+      setMaterialFileType("");
+      setMaterialText("");
+      setExtractWarning(
+        `This file is ${(file.size / 1024 / 1024).toFixed(1)} MB. The largest file you can upload is ${MAX_UPLOAD_MB} MB.`
+      );
       return;
     }
 
+    setMaterialFile(file);
+    setMaterialTitle(file.name.replace(/\.[^/.]+$/, ""));
+    setExtractWarning("");
+    setMaterialFileBase64("");
+    setMaterialFileType("");
+    setMaterialText("");
     setExtracting(true);
     try {
-      const reader = new FileReader();
-      const base64 = await new Promise<string>((resolve, reject) => {
-        reader.onload = () => {
-          const result = reader.result as string;
-          resolve(result.split(",")[1]);
-        };
-        reader.onerror = () => reject(new Error("Failed to read file"));
-        reader.readAsDataURL(file);
-      });
-      setMaterialFileBase64(base64);
-      // Windows and some browsers report an empty MIME type for PDFs/DOCX.
-      // Fall back to the extension so the server extracts the real file
-      // instead of receiving "[FILE:name]" as the material.
-      const ext = file.name.split(".").pop()?.toLowerCase() || "";
-      const byExtension: Record<string, string> = {
-        pdf: "application/pdf",
-        docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        doc: "application/msword",
-        txt: "text/plain",
-        png: "image/png",
-        jpg: "image/jpeg",
-        jpeg: "image/jpeg",
-        webp: "image/webp",
-        heic: "image/heic",
-      };
-      setMaterialFileType(file.type || byExtension[ext] || "");
-      setMaterialText(`[FILE:${file.name}]`);
+      const prepared = await prepareUpload(file);
+      if (prepared.kind === "text") {
+        setMaterialText(prepared.text);
+      } else {
+        setMaterialFileBase64(prepared.base64);
+        setMaterialFileType(prepared.type);
+        // Placeholder so the generate button is enabled when the file has no
+        // readable text yet (an image or scan); the server handles the file.
+        setMaterialText(`[FILE:${file.name}]`);
+      }
+      if (prepared.note) setExtractWarning(prepared.note);
     } catch (err) {
+      setMaterialFile(null);
       setExtractWarning(err instanceof Error ? err.message : "Failed to read file");
     } finally {
       setExtracting(false);
@@ -359,6 +359,7 @@ export default function CreateQuizPage() {
       // status, so the timer covers the whole exchange rather than just the
       // headers. It is a backstop for a connection that goes silent altogether;
       // the server finishes well before it.
+      const payload = JSON.stringify(body);
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 75_000);
       let data: {
@@ -371,7 +372,7 @@ export default function CreateQuizPage() {
         const res = await fetch("/api/generate-questions", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
+          body: payload,
           signal: controller.signal,
         });
         const result = await readApiResult<{
@@ -382,7 +383,17 @@ export default function CreateQuizPage() {
           error?: string;
         }>(res);
         if (result.status >= 400) {
-          throw new Error(result.body.error || statusMessage(result.status));
+          const serverError =
+            typeof result.body.error === "string" ? result.body.error : "";
+          if (!serverError && result.status === 413 && payload.length < 4_000_000) {
+            // The host only sends 413 for a body over its limit. This body is
+            // well under that, so the link broke or a proxy refused the slow
+            // upload — do not blame the file size.
+            throw new Error(
+              "The connection broke while sending the file. Check your connection and try again."
+            );
+          }
+          throw new Error(serverError || statusMessage(result.status));
         }
         data = result.body;
       } catch (fetchErr) {
@@ -872,7 +883,7 @@ export default function CreateQuizPage() {
                   <div>
                     <Upload className="w-6 h-6 text-[#999] mx-auto mb-2" />
                     <p className="text-sm text-[#333]">Click to upload or drag and drop</p>
-                    <p className="text-xs text-[#999] mt-0.5">PDF, DOCX, TXT{sourceMode === "exam" ? ", or exam photo" : ""}</p>
+                    <p className="text-xs text-[#999] mt-0.5">PDF, DOCX, TXT{sourceMode === "exam" ? ", or exam photo" : ""} — up to {MAX_UPLOAD_MB} MB</p>
                   </div>
                 )}
               </div>
@@ -888,7 +899,7 @@ export default function CreateQuizPage() {
                   <AlertCircle className="w-3.5 h-3.5 flex-shrink-0" /> {extractWarning}
                 </div>
               )}
-              {materialFile && !extracting && materialFileBase64 && (
+              {materialFile && !extracting && (materialFileBase64 || materialText.trim()) && (
                 <div className="mt-2 p-2 bg-green-50 border border-green-200 text-green-700 text-xs rounded flex items-center gap-2">
                   <CheckCircle className="w-3.5 h-3.5 flex-shrink-0" /> File ready
                 </div>
