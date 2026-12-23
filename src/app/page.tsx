@@ -110,7 +110,7 @@ export default function Home() {
             <BrandMark />
             <span className="brand-word text-base">Ollin</span>
           </div>
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-[var(--ink-muted)]">
+          <div className="flex flex-col items-start gap-1.5 text-xs text-[var(--ink-muted)]">
             <Link href="/dashboard" className="hover:text-[var(--ink)] no-underline">Dashboard</Link>
             <Link href="/join" className="hover:text-[var(--ink)] no-underline">Join a quiz</Link>
             <Link href="/support" className="hover:text-[var(--ink)] no-underline">Help &amp; support</Link>
