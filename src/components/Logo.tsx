@@ -48,14 +48,14 @@ export function BrandMark({ className = "", onDark = false }: { className?: stri
 }
 
 /** Brand lockup: the ring mark, the name "Ollin", and the small tagline
- *  "@ FAWOHODIE" tucked under the name beside the lower part of the mark. */
+ *  "@FAWOHODIE" tucked under the name beside the lower part of the mark. */
 export function Brand({ wordClassName = "" }: { wordClassName?: string }) {
   return (
     <span className="inline-flex items-center">
       <BrandMark />
       <span className="brand-stack">
         <span className={`brand-word ${wordClassName}`.trim()}>Ollin</span>
-        <span className="brand-tagline">@ FAWOHODIE</span>
+        <span className="brand-tagline">@FAWOHODIE</span>
       </span>
     </span>
   );

@@ -117,15 +117,21 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   }, [supabase, router, pathname]);
 
   useEffect(() => {
+    // Works in both local and Supabase mode: the count comes from
+    // /api/notifications. Refresh on route change, tab focus and a 30s poll so
+    // a new notification lights the bell without a reload.
     const refresh = () => {
-      if (!isLocalMode()) return;
       getUnreadCount().then(setUnreadCount).catch(() => {});
     };
     refresh();
+    const timer = window.setInterval(refresh, 30000);
     window.addEventListener("notifications-updated", refresh);
+    window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", refresh);
     return () => {
+      window.clearInterval(timer);
       window.removeEventListener("notifications-updated", refresh);
+      window.removeEventListener("focus", refresh);
       document.removeEventListener("visibilitychange", refresh);
     };
   }, [pathname]);
