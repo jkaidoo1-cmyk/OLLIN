@@ -126,12 +126,12 @@ export default function Home() {
             {/* Three lines under the emblem, right-aligned to it. The first line starts
                 on the Dashboard row. Same size as the links; the brand and the name
                 stay larger. On wide screens it spans the last two rows. */}
-            <p className="flex w-[212px] flex-col items-end text-right text-xs leading-[22.5px] text-[var(--ink-muted)] sm:row-span-2 sm:self-start">
-              <span>Outsourced and made available</span>
-              <span>
+            <p className="flex w-max flex-col items-end text-right text-xs leading-[22.5px] text-[var(--ink-muted)] sm:row-span-2 sm:self-start">
+              <span className="whitespace-nowrap">Outsourced and made available</span>
+              <span className="whitespace-nowrap">
                 to the university by <span className="text-[15px]">@FAWOHODIE</span>
               </span>
-              <span>
+              <span className="whitespace-nowrap">
                 led by <span className="text-[15px]">ARTHUR GIDEON ASANTE</span>.
               </span>
             </p>
