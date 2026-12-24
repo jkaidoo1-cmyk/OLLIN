@@ -212,7 +212,7 @@ export function buildDeepAnalysisAndQuestionPrompt(
     ? `\n\nAdditional instructions: ${customInstructions}`
     : "";
   const courseBlock = courseGuide
-    ? `\n\nHow this course's lecturers set questions (apply it to every item; never add facts the material does not support):\n${courseGuide}`
+    ? `\n\nHow this course's lecturers set questions (measured from past papers; use it to shape type, wording, task and mark depth for the requested question types; never add facts the material does not support):\n${courseGuide}`
     : "";
 
   return `You write exam questions for a graded university course. A wrong answer key or an ambiguous item is a serious defect, so write only what the material supports.

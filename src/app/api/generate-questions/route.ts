@@ -453,8 +453,9 @@ async function handle(request: NextRequest) {
       } catch { /* non-critical */ }
     };
 
-    // Attach the course's question-setting guide when the course has one, so
-    // questions match how that course's lecturers set them.
+    // Attach the course's question-setting guide when a course is given, so
+    // questions match how that course's lecturers set them. A course with no
+    // guide of its own gets the general guide from the saved past papers.
     const { getCourseGuide } = await import("@/lib/ai/course-guides");
     const courseGuide = getCourseGuide(course_name, course_code) || undefined;
 
