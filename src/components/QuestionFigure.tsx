@@ -79,7 +79,13 @@ export function QuestionFigure({ figure }: { figure?: FigureData | null }) {
  * a very tall page, so one picture never pushes the answer box far down.
  */
 function ImageFigure({ fig }: { fig: FigureData }) {
-  if (!fig.src) return null;
+  if (!fig.src) {
+    return (
+      <p className="text-[11px] text-[#999] text-center py-4">
+        No picture yet — use “Make picture” to draw it.
+      </p>
+    );
+  }
   return (
     <div>
       <a
@@ -92,7 +98,7 @@ function ImageFigure({ fig }: { fig: FigureData }) {
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src={fig.src}
-          alt={fig.caption || "Picture from the exam paper"}
+          alt={fig.caption || fig.title || "Picture for the question"}
           className="w-full h-auto max-h-[85vh] object-contain object-top rounded border border-[#eee] bg-white cursor-zoom-in"
           loading="lazy"
           decoding="async"
@@ -116,6 +122,9 @@ const PAD = { top: 12, right: 10, bottom: 34, left: 40 };
 
 /** One sentence of the figure's data, for assistive tech. */
 function describe(fig: FigureData): string {
+  if (fig.kind === "image") {
+    return fig.caption || fig.title || "Picture for the question";
+  }
   if (fig.kind === "diagram") {
     const boxes = (fig.nodes ?? [])
       .map((n) => (n.detail ? `${n.label} (${n.detail})` : n.label))

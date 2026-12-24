@@ -151,6 +151,8 @@ export default function CreateQuizPage() {
   }, [generating]);
   const [generateError, setGenerateError] = useState("");
   const [generateNotice, setGenerateNotice] = useState("");
+  // Shown while the site draws pictures for questions that need one.
+  const [imageStatus, setImageStatus] = useState("");
   const [editingIdx, setEditingIdx] = useState<number | null>(null);
 
   // Publishing
@@ -433,6 +435,64 @@ export default function CreateQuizPage() {
       if (!quizTitle && suggested && !GENERIC_TITLES.has(suggested.toLowerCase())) {
         setQuizTitle(suggested);
       }
+
+      // Draw the pictures the questions asked for. Up to three per quiz; a
+      // failed one stays as a description with a "Make picture" button in its
+      // editor, so the question can still be fixed or published without it.
+      const list = data.questions ?? [];
+      const needPicture = list
+        .map((q, idx) => ({ q, idx }))
+        .filter(({ q }) =>
+          q.figure?.kind === "image" && !q.figure.src && (q.figure.prompt ?? "").trim().length >= 8
+        )
+        .slice(0, 3);
+      let pictureFailures = 0;
+      for (let n = 0; n < needPicture.length; n++) {
+        const { q, idx } = needPicture[n];
+        const fig = q.figure!;
+        setImageStatus(`Drawing picture ${n + 1} of ${needPicture.length}…`);
+        try {
+          const res = await fetch("/api/generate-image", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              prompt: fig.prompt,
+              question: q.question,
+              title: fig.title || "",
+              caption: fig.caption || "",
+            }),
+            signal: AbortSignal.timeout(60_000),
+          });
+          const result = await readApiResult<{ figure?: GeneratedQ["figure"]; error?: string }>(res);
+          if (result.status < 400 && result.body.figure) {
+            const drawn = result.body.figure;
+            setQuestions((prev) =>
+              prev.map((qq, i) =>
+                i === idx && qq.figure?.kind === "image" && qq.figure.prompt === fig.prompt && !qq.figure.src
+                  ? { ...qq, figure: drawn }
+                  : qq
+              )
+            );
+          } else {
+            pictureFailures++;
+            console.warn("[generate-image] failed:", result.body.error || result.status);
+          }
+        } catch (err) {
+          pictureFailures++;
+          console.warn("[generate-image] failed:", err instanceof Error ? err.message : err);
+        }
+      }
+      setImageStatus("");
+      if (pictureFailures > 0) {
+        setGenerateNotice((prev) =>
+          [
+            prev,
+            `${pictureFailures} picture${pictureFailures === 1 ? "" : "s"} could not be drawn. Open the question and select “Make picture” to try again.`,
+          ]
+            .filter(Boolean)
+            .join(" ")
+        );
+      }
     } catch (err) {
       setGenerateError(toUserMessage(err, "We couldn't generate questions. Please try again."));
     } finally {
@@ -453,6 +513,17 @@ export default function CreateQuizPage() {
         `Question ${theoryDefect + 1} is a theory question, so it needs a model answer of at least a sentence — that model answer is the marking scheme every student's answer is judged against.`
       );
       setEditingIdx(theoryDefect);
+      return;
+    }
+    // A question that refers to a picture must not reach students without it.
+    const pictureDefect = questions.findIndex(
+      (q) => q.figure?.kind === "image" && !q.figure.src
+    );
+    if (pictureDefect >= 0) {
+      setGenerateError(
+        `Question ${pictureDefect + 1} needs a picture that has not been made yet. Open it and select “Make picture”, or remove the picture before publishing.`
+      );
+      setEditingIdx(pictureDefect);
       return;
     }
     if (!beginPublish()) return;
@@ -1113,7 +1184,11 @@ export default function CreateQuizPage() {
           {generating ? (
             <>
               <Loader2 className="w-4 h-4 animate-spin" />
-              {sourceMode === "exam" ? "Extracting exam..." : "Generating questions..."}
+              {imageStatus
+                ? "Drawing pictures..."
+                : sourceMode === "exam"
+                  ? "Extracting exam..."
+                  : "Generating questions..."}
               <span className="tabular-nums opacity-80">{elapsedSeconds}s</span>
             </>
           ) : (
@@ -1123,11 +1198,12 @@ export default function CreateQuizPage() {
 
         {generating && (
           <p className="text-[11px] text-[var(--ink-faint)] text-center -mt-2">
-            {elapsedSeconds < 5
-              ? "Reading your material…"
-              : elapsedSeconds < 12
-                ? "Writing and checking questions…"
-                : "Almost done — longer material takes a little more time."}
+            {imageStatus ||
+              (elapsedSeconds < 5
+                ? "Reading your material…"
+                : elapsedSeconds < 12
+                  ? "Writing and checking questions…"
+                  : "Almost done — longer material takes a little more time.")}
             {" "}Keep this tab open.
           </p>
         )}
@@ -1347,6 +1423,7 @@ export default function CreateQuizPage() {
                           </div>
                           <FigureEditor
                             figure={q.figure}
+                            question={q.question}
                             onChange={(fig) => updateQuestion(idx, "figure", fig)}
                           />
                         </>

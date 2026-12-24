@@ -1,9 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { BarChart3, Trash2 } from "lucide-react";
+import { BarChart3, Loader2, Trash2 } from "lucide-react";
 import { QuestionFigure } from "@/components/QuestionFigure";
 import { normalizeFigure, type QuestionFigure as FigureData } from "@/lib/question-figure";
+import { readApiResult, statusMessage, toUserMessage } from "@/lib/client-errors";
 
 type Kind = FigureData["kind"];
 
@@ -18,9 +19,12 @@ type Kind = FigureData["kind"];
  */
 export function FigureEditor({
   figure,
+  question,
   onChange,
 }: {
   figure?: FigureData | null;
+  /** Question text, so a drawn picture matches what the question asks about. */
+  question?: string;
   onChange: (figure: FigureData | null) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -37,32 +41,78 @@ export function FigureEditor({
   );
   const [csv, setCsv] = useState(figureToCsv(figure));
   const [wiring, setWiring] = useState(diagramToText(figure));
+  const [prompt, setPrompt] = useState(figure?.kind === "image" ? figure.prompt ?? "" : "");
+  const [drawing, setDrawing] = useState(false);
+  const [drawError, setDrawError] = useState("");
   const [hint, setHint] = useState("");
 
   const commit = (next: Partial<FigureData>, raw?: { labels?: string; values?: string }) => {
     const activeKind = next.kind ?? kind;
     const source =
-      activeKind === "table"
-        ? { kind: "table" as Kind, ...parseTable(csv) }
-        : activeKind === "diagram"
-          ? { kind: "diagram" as Kind, ...parseDiagram(wiring) }
-          : {
-              kind: activeKind,
-              ...parseSeries(raw?.labels ?? labels, raw?.values ?? values),
-            };
+      activeKind === "image"
+        ? {
+            kind: "image" as Kind,
+            src: figure?.src,
+            prompt: next.prompt ?? figure?.prompt ?? prompt,
+            title: figure?.title,
+            caption: figure?.caption,
+          }
+        : activeKind === "table"
+          ? { kind: "table" as Kind, ...parseTable(csv) }
+          : activeKind === "diagram"
+            ? { kind: "diagram" as Kind, ...parseDiagram(wiring) }
+            : {
+                kind: activeKind,
+                ...parseSeries(raw?.labels ?? labels, raw?.values ?? values),
+              };
     const normalized = normalizeFigure({ ...source, ...next });
     if (!normalized) {
       setHint(
-        activeKind === "table"
-          ? "Needs a header row and 1–10 rows of matching width (max 4 columns)."
-          : activeKind === "diagram"
-            ? "Needs at least two blocks joined by arrows, e.g. SENSOR -> PROCESSOR -> METER."
-            : "Needs 2–12 labels with one number each, in the same order."
+        activeKind === "image"
+          ? ""
+          : activeKind === "table"
+            ? "Needs a header row and 1–10 rows of matching width (max 4 columns)."
+            : activeKind === "diagram"
+              ? "Needs at least two blocks joined by arrows, e.g. SENSOR -> PROCESSOR -> METER."
+              : "Needs 2–12 labels with one number each, in the same order."
       );
     } else {
       setHint("");
     }
     onChange(normalized);
+  };
+
+  /** Ask the server to draw the picture described in the prompt. */
+  const makePicture = async () => {
+    const p = prompt.trim();
+    if (p.length < 8) {
+      setDrawError("Describe the picture first — what to draw and which labels to show.");
+      return;
+    }
+    setDrawing(true);
+    setDrawError("");
+    try {
+      const res = await fetch("/api/generate-image", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          prompt: p,
+          question: question || "",
+          title: figure?.title || "",
+          caption: figure?.caption || "",
+        }),
+      });
+      const result = await readApiResult<{ figure?: FigureData; error?: string }>(res);
+      if (result.status >= 400 || !result.body.figure) {
+        throw new Error(result.body.error || statusMessage(result.status));
+      }
+      onChange(result.body.figure);
+      setHint("");
+    } catch (err) {
+      setDrawError(toUserMessage(err, "Could not make the picture. Please try again."));
+    } finally {
+      setDrawing(false);
+    }
   };
 
   const addFigure = () => {
@@ -77,17 +127,33 @@ export function FigureEditor({
   const remove = () => {
     setOpen(false);
     setHint("");
+    setDrawError("");
     setKind("bar");
     setLabels("");
     setValues("");
     setCsv("");
     setWiring("");
+    setPrompt("");
     onChange(null);
   };
 
   const switchKind = (next: Kind) => {
     setKind(next);
     setHint("");
+    setDrawError("");
+    if (next === "image") {
+      const seed = figure?.kind === "image" ? figure.prompt ?? "" : "";
+      setPrompt(seed);
+      onChange(
+        normalizeFigure({
+          kind: "image",
+          prompt: seed,
+          title: figure?.title,
+          caption: figure?.caption,
+        })
+      );
+      return;
+    }
     if (next === "table") {
       const seed = figure?.kind === "table" ? csv : "Item, Value\nA, 0\nB, 0";
       setCsv(seed);
@@ -137,12 +203,13 @@ export function FigureEditor({
         className="inline-flex items-center gap-1.5 text-xs text-[#006633] hover:underline mt-2"
       >
         <BarChart3 className="w-3.5 h-3.5" />
-        Add chart, table or diagram
+        Add chart, table, diagram or picture
       </button>
     );
   }
 
-  const title = kind === "table" ? "Data table" : kind === "diagram" ? "Diagram" : "Chart";
+  const title =
+    kind === "table" ? "Data table" : kind === "diagram" ? "Diagram" : kind === "image" ? "Picture" : "Chart";
 
   return (
     <div className="mt-2 rounded-lg border border-[#e6e6e6] bg-[#fafafa] p-2.5 space-y-2">
@@ -170,6 +237,7 @@ export function FigureEditor({
             <option value="pie">Pie</option>
             <option value="table">Table</option>
             <option value="diagram">Diagram</option>
+            <option value="image">Picture</option>
           </select>
         </label>
         <label className="text-[11px] text-[#666]">
@@ -184,7 +252,58 @@ export function FigureEditor({
         </label>
       </div>
 
-      {kind === "table" ? (
+      {kind === "image" ? (
+        <>
+          <label className="block text-[11px] text-[#666]">
+            Describe the picture — what to draw and which labels to show
+            <textarea
+              value={prompt}
+              onChange={(e) => {
+                setPrompt(e.target.value);
+                setDrawError("");
+                commit({ prompt: e.target.value });
+              }}
+              rows={3}
+              maxLength={700}
+              placeholder="Series circuit: 12 V battery, switch, 4 ohm resistor and ammeter in one loop, each labelled"
+              className="input-field text-xs w-full mt-0.5 resize-y"
+            />
+          </label>
+          <label className="block text-[11px] text-[#666]">
+            Caption — a short line that describes the picture for a reader who cannot see it
+            <input
+              type="text"
+              value={figure?.caption ?? ""}
+              onChange={(e) => commit({ caption: e.target.value })}
+              maxLength={90}
+              placeholder="Series circuit with a 12 V battery, switch, resistor and ammeter"
+              className="input-field text-xs h-8 mt-0.5 w-full"
+            />
+          </label>
+          <div className="flex items-center gap-2 flex-wrap">
+            <button
+              type="button"
+              onClick={makePicture}
+              disabled={drawing || prompt.trim().length < 8}
+              className="btn-primary text-xs py-1.5 px-3 inline-flex items-center gap-1.5 disabled:opacity-60"
+            >
+              {drawing ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" /> Drawing…
+                </>
+              ) : figure?.src ? (
+                "Draw again"
+              ) : (
+                "Make picture"
+              )}
+            </button>
+            <span className="text-[10px] text-[#999]">
+              Draws only the parts and labels in the description.
+            </span>
+          </div>
+          {drawError && <p className="text-[11px] text-red-600">{drawError}</p>}
+        </>
+      ) : kind === "table" ? (
         <label className="block text-[11px] text-[#666]">
           Rows — comma separated, first line is the header
           <textarea

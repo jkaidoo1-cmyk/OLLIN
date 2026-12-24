@@ -57,3 +57,6 @@ supabase/.temp/
 .ollin-*.log
 .ollin-*.txt
 __pycache__/
+
+# generated question pictures (local fallback storage)
+/public/generated/

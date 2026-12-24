@@ -30,11 +30,13 @@ export interface QuestionFigure {
    */
   kind: "bar" | "line" | "pie" | "table" | "diagram" | "image";
   /**
-   * `image`: a picture lifted from the paper itself (a diagram, a circuit, a
-   * sketch). A past paper's drawing cannot be re-drawn from numbers, so the
-   * page it is printed on is stored and shown instead.
+   * `image`: a picture shown with the question (a drawing the site made, or a
+   * picture from the paper). `prompt` describes a drawing the site should
+   * make; once it is drawn, `src` holds the picture and `prompt` is kept so
+   * the picture can be made again.
    */
   src?: string;
+  prompt?: string;
   title?: string;
   x_label?: string;
   y_label?: string;
@@ -52,6 +54,7 @@ export interface QuestionFigure {
 const MAX_POINTS = 12;
 const MAX_LABEL = 24;
 const MAX_TITLE = 90;
+const MAX_PROMPT = 700;
 
 function text(value: unknown, max: number): string {
   return typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : "";
@@ -68,13 +71,17 @@ export function normalizeFigure(raw: unknown): QuestionFigure | null {
 
   const kind = String(input.kind ?? "").toLowerCase();
   if (kind === "image") {
-    const src = typeof input.src === "string" ? input.src.trim() : "";
+    const rawSrc = typeof input.src === "string" ? input.src.trim() : "";
     // Same-origin paths and https only: a stray value must not load a script
     // or a local file into the quiz page.
-    if (!/^(\/(?!\/)|https:\/\/)/.test(src)) return null;
+    const src = /^(\/(?!\/)|https:\/\/)/.test(rawSrc) ? rawSrc : "";
+    const prompt = text(input.prompt, MAX_PROMPT);
+    // An image needs either a picture or a description to draw one from.
+    if (!src && !prompt) return null;
     return {
       kind: "image",
-      src,
+      src: src || undefined,
+      prompt: prompt || undefined,
       title: text(input.title, MAX_TITLE) || undefined,
       labels: [],
       values: [],
