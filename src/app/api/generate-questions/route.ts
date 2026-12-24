@@ -177,6 +177,9 @@ async function handle(request: NextRequest) {
       question_types?: string[];
       mode?: string;
       custom_instructions?: string;
+      course_id?: string;
+      course_name?: string;
+      course_code?: string;
     };
     try {
       body = await request.json();
@@ -199,6 +202,8 @@ async function handle(request: NextRequest) {
       question_types = ["multiple_choice"],
       mode = "generate",
       custom_instructions,
+      course_name,
+      course_code,
     } = body;
 
     // Check that we have either text or a file
@@ -448,6 +453,11 @@ async function handle(request: NextRequest) {
       } catch { /* non-critical */ }
     };
 
+    // Attach the course's question-setting guide when the course has one, so
+    // questions match how that course's lecturers set them.
+    const { getCourseGuide } = await import("@/lib/ai/course-guides");
+    const courseGuide = getCourseGuide(course_name, course_code) || undefined;
+
     const { analysis, questions } = await analyzeAndGenerate(
       finalText,
       wanted,
@@ -457,6 +467,7 @@ async function handle(request: NextRequest) {
         fileType: isImage ? file_type : undefined,
         fileName: isImage ? file_name : undefined,
         customInstructions: custom_instructions,
+        courseGuide,
         deadlineAt,
         onUsage: recordUsage,
       }
@@ -535,6 +546,7 @@ async function handle(request: NextRequest) {
           question_types,
           {
             fileName: isImage ? file_name : undefined,
+            courseGuide,
             deadlineAt,
             customInstructions: [
               custom_instructions,
@@ -575,6 +587,7 @@ async function handle(request: NextRequest) {
         try {
           const retry = await analyzeAndGenerate(finalText, need, ["true_false"], {
             fileName: isImage ? file_name : undefined,
+            courseGuide,
             deadlineAt,
             customInstructions: [
               custom_instructions,

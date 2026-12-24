@@ -347,6 +347,17 @@ export default function CreateQuizPage() {
         body.custom_instructions = customInstructions.trim();
       }
 
+      // The chosen course lets the server attach that course's question-setting
+      // guide, so the questions match how the course's lecturers set them.
+      if (selectedCourseId) {
+        const course = courses.find((c) => c.id === selectedCourseId);
+        body.course_id = selectedCourseId;
+        if (course) {
+          body.course_name = course.name;
+          if (course.code) body.course_code = course.code;
+        }
+      }
+
       if (materialFileBase64 && materialFileType) {
         body.file_data = materialFileBase64;
         body.file_type = materialFileType;

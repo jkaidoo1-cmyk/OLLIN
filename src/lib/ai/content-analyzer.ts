@@ -61,6 +61,8 @@ export interface AIOptions {
   fileType?: string;
   fileName?: string;
   customInstructions?: string;
+  /** How this course's lecturers set questions (see course-guides.ts). */
+  courseGuide?: string;
   /**
    * Absolute epoch ms by which this call must be done. The caller sets it from
    * the platform's function budget, so a slow model (or a second, top-up call)
@@ -188,7 +190,8 @@ export function buildDeepAnalysisAndQuestionPrompt(
   questionCount: number,
   questionTypes: string[],
   fileName?: string,
-  customInstructions?: string
+  customInstructions?: string,
+  courseGuide?: string
 ): string {
   const typeDesc = questionTypes
     .map((t) => t.replace(/_/g, " "))
@@ -208,10 +211,13 @@ export function buildDeepAnalysisAndQuestionPrompt(
   const instructionsBlock = customInstructions
     ? `\n\nAdditional instructions: ${customInstructions}`
     : "";
+  const courseBlock = courseGuide
+    ? `\n\nHow this course's lecturers set questions (apply it to every item; never add facts the material does not support):\n${courseGuide}`
+    : "";
 
   return `You write exam questions for a graded university course. A wrong answer key or an ambiguous item is a serious defect, so write only what the material supports.
 
-Write ${questionCount} ${typeDesc} questions on the material below.${instructionsBlock}
+Write ${questionCount} ${typeDesc} questions on the material below.${instructionsBlock}${courseBlock}
 
 Material:
 ${textBlock}
@@ -272,7 +278,7 @@ export async function analyzeAndGenerate(
   for (const p of providers) {
     try {
       const { result, keyId } = await tryWithRotation(
-        (apiKey) => callAIProvider(p, materialText, questionCount, questionTypes, apiKey, options.fileData, options.fileType, options.fileName, options.customInstructions, "generate", options.deadlineAt),
+        (apiKey) => callAIProvider(p, materialText, questionCount, questionTypes, apiKey, options.fileData, options.fileType, options.fileName, options.customInstructions, "generate", options.deadlineAt, options.courseGuide),
         p
       );
       // Surface usage so the caller (generate route) can record it per key.
@@ -329,12 +335,13 @@ async function callAIProvider(
   fileName?: string,
   customInstructions?: string,
   mode: "generate" | "exam" | "complete" = "generate",
-  deadlineAt?: number
+  deadlineAt?: number,
+  courseGuide?: string
 ): Promise<{ analysis: ContentAnalysis; questions: unknown[] }> {
   if (provider === "gemini") {
-    return callGeminiAPI(materialText, questionCount, questionTypes, apiKey, fileData, fileType, fileName, customInstructions, mode, deadlineAt);
+    return callGeminiAPI(materialText, questionCount, questionTypes, apiKey, fileData, fileType, fileName, customInstructions, mode, deadlineAt, courseGuide);
   }
-  return callGroqAPI(materialText, questionCount, questionTypes, apiKey, fileData, fileType, fileName, customInstructions, mode, deadlineAt);
+  return callGroqAPI(materialText, questionCount, questionTypes, apiKey, fileData, fileType, fileName, customInstructions, mode, deadlineAt, courseGuide);
 }
 
 // ─── Exam Extraction Entry Point ─────────────────────────
@@ -509,13 +516,14 @@ async function callGroqAPI(
   fileName?: string,
   customInstructions?: string,
   mode: "generate" | "exam" | "complete" = "generate",
-  deadlineAt?: number
+  deadlineAt?: number,
+  courseGuide?: string
 ): Promise<{ analysis: ContentAnalysis; questions: unknown[] }> {
   const prompt = mode === "exam"
     ? buildExamExtractionPrompt(materialText, fileName, customInstructions)
     : mode === "complete"
       ? buildCompletionPrompt(materialText)
-      : buildDeepAnalysisAndQuestionPrompt(materialText, questionCount, questionTypes, fileName, customInstructions);
+      : buildDeepAnalysisAndQuestionPrompt(materialText, questionCount, questionTypes, fileName, customInstructions, courseGuide);
 
   // Tighter output budget: ~55 tokens per question covers question + options
   // + short explanation at the slimmed-down schema.
@@ -574,13 +582,14 @@ async function callGeminiAPI(
   fileName?: string,
   customInstructions?: string,
   mode: "generate" | "exam" | "complete" = "generate",
-  deadlineAt?: number
+  deadlineAt?: number,
+  courseGuide?: string
 ): Promise<{ analysis: ContentAnalysis; questions: unknown[] }> {
   const prompt = mode === "exam"
     ? buildExamExtractionPrompt(materialText, fileName, customInstructions)
     : mode === "complete"
       ? buildCompletionPrompt(materialText)
-      : buildDeepAnalysisAndQuestionPrompt(materialText, questionCount, questionTypes, fileName, customInstructions);
+      : buildDeepAnalysisAndQuestionPrompt(materialText, questionCount, questionTypes, fileName, customInstructions, courseGuide);
 
   // Exam papers need room for the full question list; small counts still need
   // a generous floor because the JSON wrapper alone is several hundred tokens.
