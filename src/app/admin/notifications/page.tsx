@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Bell, Building2, CalendarDays, GraduationCap, Loader2, Send, Users, UserRound } from "lucide-react";
+import { Bell, Building2, CalendarDays, GraduationCap, LifeBuoy, Loader2, Send, Users, UserRound } from "lucide-react";
 import { useToast } from "@/components/ui/toast";
 import { statusMessage } from "@/lib/client-errors";
 import { isLocalMode } from "@/lib/local";
@@ -41,6 +41,16 @@ interface Programme {
   department?: string | null;
 }
 
+interface SupportMessage {
+  id: string;
+  title: string;
+  message: string;
+  read?: boolean;
+  created_at: string;
+  sender_id?: string | null;
+  sender_email?: string | null;
+}
+
 type Audience = "all" | "department" | "year" | "class" | "user";
 
 export default function AdminNotificationsPage() {
@@ -63,6 +73,29 @@ export default function AdminNotificationsPage() {
   const [title, setTitle] = useState("");
   const [message, setMessage] = useState("");
   const [sending, setSending] = useState(false);
+  const [supportMsgs, setSupportMsgs] = useState<SupportMessage[]>([]);
+  const [loadingSupport, setLoadingSupport] = useState(true);
+  const [supportError, setSupportError] = useState("");
+
+  const loadSupport = async () => {
+    try {
+      const res = await fetch("/api/notifications");
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || statusMessage(res.status));
+      setSupportMsgs(
+        (data.notifications || []).filter((n: SupportMessage) => n.title?.startsWith("Support:"))
+      );
+      setSupportError("");
+    } catch (err) {
+      setSupportError(err instanceof Error ? err.message : "Couldn't load the support messages");
+    } finally {
+      setLoadingSupport(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadSupport();
+  }, []);
 
   useEffect(() => {
     const load = async () => {
@@ -458,6 +491,126 @@ export default function AdminNotificationsPage() {
             {sending ? "Sending…" : "Send"}
           </button>
         </div>
+      </div>
+
+      {/* Help & support: messages sent from the student help desk. */}
+      <div className="bg-white border border-[#e0e0e0] rounded-lg mt-6">
+        <div className="px-4 py-3 border-b border-[#e0e0e0] flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <LifeBuoy className="w-4 h-4 text-green-600" />
+            <h2 className="text-sm font-semibold text-[#333]">Help &amp; support</h2>
+          </div>
+          {supportMsgs.some((n) => !n.read) && (
+            <span className="badge badge-warning">
+              {supportMsgs.filter((n) => !n.read).length} new
+            </span>
+          )}
+        </div>
+        {loadingSupport ? (
+          <div className="px-4 py-6 flex items-center gap-2 text-sm text-[#666]">
+            <Loader2 className="w-4 h-4 animate-spin" />
+            Loading support messages…
+          </div>
+        ) : supportError ? (
+          <div className="px-4 py-6 text-sm text-red-600">{supportError}</div>
+        ) : supportMsgs.length === 0 ? (
+          <div className="px-4 py-6 text-sm text-[#999]">No support messages yet.</div>
+        ) : (
+          <div className="divide-y divide-[#e0e0e0]">
+            {supportMsgs.map((n) => (
+              <SupportMessageCard key={n.id} msg={n} onReplied={loadSupport} />
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** One support message with an inline reply box (admin notifications page). */
+function SupportMessageCard({ msg, onReplied }: { msg: SupportMessage; onReplied: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState("");
+  const [sending, setSending] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const senderKnown = !!(msg.sender_id || msg.sender_email);
+
+  const send = async () => {
+    if (!text.trim() || sending) return;
+    setSending(true);
+    setNote(null);
+    try {
+      const res = await fetch("/api/support/reply", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ notification_id: msg.id, reply: text.trim() }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.ok) {
+        setNote(data.delivered === "in_app" ? "Reply delivered to the student's notifications." : null);
+        setText("");
+        setOpen(false);
+        onReplied();
+      } else if (data.contact) {
+        setNote(`No in-app account to notify — contact them at ${data.contact}`);
+      } else {
+        setNote(data.error || "Could not send the reply.");
+      }
+    } catch {
+      setNote("Could not send the reply.");
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return (
+    <div className={`px-4 py-3 ${msg.read ? "" : "bg-green-50/40"}`}>
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <p className={`text-sm ${msg.read ? "text-[#333]" : "font-semibold text-[#333]"}`}>
+            {msg.title.replace(/^Support:\s*/, "")}
+          </p>
+          <p className="text-sm text-[#666] whitespace-pre-line mt-0.5">{msg.message}</p>
+          <p className="text-xs text-[#999] mt-1">
+            {new Date(msg.created_at).toLocaleString()}
+            {senderKnown ? " · can reply in-app" : " · guest — reply via their contact"}
+          </p>
+          {note && <p className="text-xs text-green-700 bg-green-50 border border-green-100 rounded px-2 py-1 mt-1.5">{note}</p>}
+          {open && (
+            <div className="mt-2 flex flex-col gap-1.5">
+              <textarea
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                placeholder="Write your reply… (delivered to the student's notifications)"
+                rows={3}
+                className="input-field text-sm resize-y"
+                autoFocus
+              />
+              <div className="flex gap-2">
+                <button
+                  onClick={send}
+                  disabled={sending || !text.trim()}
+                  className="px-3 py-1.5 bg-green-600 text-white text-xs font-medium rounded hover:bg-green-700 disabled:opacity-50 transition-colors"
+                >
+                  {sending ? "Sending…" : "Send reply"}
+                </button>
+                <button
+                  onClick={() => setOpen(false)}
+                  className="px-3 py-1.5 border border-[#e0e0e0] text-xs rounded text-[#666] hover:border-[#ccc]"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+        <button
+          onClick={() => setOpen((v) => !v)}
+          className="px-2.5 py-1.5 border border-[#e0e0e0] text-[#333] text-xs rounded hover:border-green-400 transition-colors flex items-center gap-1 flex-shrink-0"
+          title={senderKnown ? "Reply in-app" : "This guest left no account — reply via contact info"}
+        >
+          Reply
+        </button>
       </div>
     </div>
   );
