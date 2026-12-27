@@ -218,7 +218,7 @@ export default function AdminNotificationsPage() {
   };
 
   return (
-    <div className="max-w-2xl">
+    <div className="max-w-6xl">
       <div className="flex items-center gap-2 mb-1">
         <Bell className="w-5 h-5 text-[#006633]" />
         <h1 className="text-xl font-bold text-[#333]">Notifications</h1>
@@ -228,6 +228,7 @@ export default function AdminNotificationsPage() {
         in the student dashboard.
       </p>
 
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
       <div className="bg-white border border-[#e0e0e0] rounded-lg p-5 space-y-5">
         {/* Audience */}
         <div>
@@ -494,7 +495,7 @@ export default function AdminNotificationsPage() {
       </div>
 
       {/* Help & support: messages sent from the student help desk. */}
-      <div className="bg-white border border-[#e0e0e0] rounded-lg mt-6">
+      <div className="bg-white border border-[#e0e0e0] rounded-lg">
         <div className="px-4 py-3 border-b border-[#e0e0e0] flex items-center justify-between">
           <div className="flex items-center gap-2">
             <LifeBuoy className="w-4 h-4 text-green-600" />
@@ -522,6 +523,7 @@ export default function AdminNotificationsPage() {
             ))}
           </div>
         )}
+      </div>
       </div>
     </div>
   );
