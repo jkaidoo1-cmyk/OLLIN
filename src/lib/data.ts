@@ -352,8 +352,12 @@ export async function getQuizByCode(
     .single();
 
   if (error && norm) {
-    // Exact match failed — fall back to a normalized comparison client-side.
-    const { data: all } = await supabase.from("quizzes").select("*");
+    // Exact match failed — fall back to a normalized comparison. Page through
+    // every quiz, because one Supabase read stops at 1000 rows.
+    const { readAllPages } = await import("./supabase-paged");
+    const { data: all } = await readAllPages<Quiz>((from, to) =>
+      supabase.from("quizzes").select("*").order("id", { ascending: true }).range(from, to)
+    );
     const match = (all || []).find(
       (q) => (q.share_code || "").replace(/[^A-Za-z0-9]/g, "").toUpperCase() === norm
     );

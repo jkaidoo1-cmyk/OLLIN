@@ -3,6 +3,7 @@ import { Quiz } from "./types";
 import { getSessionUser } from "./session";
 import { isEphemeralHost, isLocalRequest } from "./server-host";
 import { readServerQuizzes } from "./data";
+import { readAllPages } from "./supabase-paged";
 
 /**
  * The quiz list one caller is allowed to see.
@@ -41,11 +42,17 @@ export async function readVisibleQuizzes(request: NextRequest): Promise<Quiz[] |
       const { createAdminClient } = await import("@/lib/supabase/server");
       const admin = await createAdminClient();
       if (admin) {
-        const { data, error } = await admin
-          .from("quizzes")
-          .select("*")
-          .order("created_at", { ascending: false });
-        if (!error && data) {
+        // Supabase stops at 1000 rows per read; page through the whole table
+        // so older quizzes are not cut off the list.
+        const { data, error } = await readAllPages<Quiz>((from, to) =>
+          admin
+            .from("quizzes")
+            .select("*")
+            .order("created_at", { ascending: false })
+            .order("id", { ascending: true })
+            .range(from, to)
+        );
+        if (!error) {
           // Admins also need drafts and archived rows; everyone else
           // (including participants) only ever sees published quizzes.
           const rows = data as unknown as Quiz[];

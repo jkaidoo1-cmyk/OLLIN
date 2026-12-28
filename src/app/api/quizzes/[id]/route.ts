@@ -105,10 +105,14 @@ export async function GET(
             if (!error && data) sbQuiz = data;
           }
           if (!sbQuiz && norm) {
-            // Normalized code lookup
-            const { data: all, error } = await admin.from("quizzes").select("*");
+            // Normalized code lookup — page through every quiz, not only the
+            // newest 1000 rows Supabase returns in one read.
+            const { readAllPages } = await import("@/lib/supabase-paged");
+            const { data: all, error } = await readAllPages<Quiz>((from, to) =>
+              admin.from("quizzes").select("*").order("id", { ascending: true }).range(from, to)
+            );
             if (!error) {
-              sbQuiz = (all || []).find((q) => {
+              sbQuiz = all.find((q) => {
                 const n = (q.share_code || "").replace(/[^A-Za-z0-9]/g, "").toUpperCase();
                 return n === norm;
               }) || null;

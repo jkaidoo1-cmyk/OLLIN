@@ -35,10 +35,14 @@ export async function POST(request: NextRequest) {
           .single();
         if (!error && data) sbQuiz = data;
         if (!sbQuiz && norm) {
-          // Normalized lookup
-          const { data: all, error: allError } = await admin.from("quizzes").select("*");
+          // Normalized lookup — page through every quiz, not just the newest
+          // 1000 rows Supabase returns in one read.
+          const { readAllPages } = await import("@/lib/supabase-paged");
+          const { data: all, error: allError } = await readAllPages<Quiz>((from, to) =>
+            admin.from("quizzes").select("*").order("id", { ascending: true }).range(from, to)
+          );
           if (!allError && all) {
-            sbQuiz = (all || []).find((q) =>
+            sbQuiz = all.find((q) =>
               (q.share_code || "").replace(/[^A-Za-z0-9]/g, "").toUpperCase() === norm
             ) || null;
           }

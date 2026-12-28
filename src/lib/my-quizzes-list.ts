@@ -1,4 +1,5 @@
 import { Course, Quiz } from "./types";
+import { readAllPages } from "./supabase-paged";
 
 /**
  * The signed-in user's own quizzes plus the course list their page filters by.
@@ -22,12 +23,18 @@ export async function readMyQuizzes(session: {
     const { createAdminClient } = await import("@/lib/supabase/server");
     const admin = await createAdminClient();
     if (admin) {
-      const quizResult = await admin
-        .from("quizzes")
-        .select("*")
-        .eq("host_id", session.id)
-        .order("created_at", { ascending: false });
-      if (!quizResult.error && quizResult.data) quizzes = quizResult.data as MyQuizRow[];
+      // Page through the host's quizzes: Supabase returns at most 1000 rows
+      // per read, and an admin can host more than that.
+      const quizResult = await readAllPages<MyQuizRow>((from, to) =>
+        admin
+          .from("quizzes")
+          .select("*")
+          .eq("host_id", session.id)
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: true })
+          .range(from, to)
+      );
+      if (!quizResult.error && quizResult.data) quizzes = quizResult.data;
       // Courses exceed 1000 rows, so read every page; a single select cut the
       // list at 1000 and hid courses from the page's filters.
       const courseRows: CourseRow[] = [];
