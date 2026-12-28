@@ -369,6 +369,16 @@ export async function markAllNotificationsRead(): Promise<void> {
   window.dispatchEvent(new Event("notifications-updated"));
 }
 
+/** Mark one notification read (the user opened it). */
+export async function markNotificationRead(id: string): Promise<void> {
+  await fetch("/api/notifications", {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id }),
+  }).catch(() => { /* ignore */ });
+  window.dispatchEvent(new Event("notifications-updated"));
+}
+
 export async function deleteNotification(id: string): Promise<void> {
   await fetch(`/api/notifications?id=${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => { /* ignore */ });
   window.dispatchEvent(new Event("notifications-updated"));

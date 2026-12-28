@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Bell, Building2, CalendarDays, GraduationCap, LifeBuoy, Loader2, Send, Users, UserRound } from "lucide-react";
+import { Bell, Building2, CalendarDays, GraduationCap, LifeBuoy, Loader2, RefreshCw, Send, Users, UserRound } from "lucide-react";
 import { useToast } from "@/components/ui/toast";
 import { statusMessage } from "@/lib/client-errors";
 import { isLocalMode } from "@/lib/local";
@@ -51,6 +51,17 @@ interface SupportMessage {
   sender_email?: string | null;
 }
 
+interface SentBatch {
+  key: string;
+  title: string;
+  message: string;
+  type: string;
+  created_at: string;
+  total: number;
+  read: number;
+  unread: number;
+}
+
 type Audience = "all" | "department" | "year" | "class" | "user";
 
 export default function AdminNotificationsPage() {
@@ -76,6 +87,24 @@ export default function AdminNotificationsPage() {
   const [supportMsgs, setSupportMsgs] = useState<SupportMessage[]>([]);
   const [loadingSupport, setLoadingSupport] = useState(true);
   const [supportError, setSupportError] = useState("");
+  const [sentBatches, setSentBatches] = useState<SentBatch[]>([]);
+  const [loadingSent, setLoadingSent] = useState(true);
+  const [sentError, setSentError] = useState("");
+
+  const loadSent = async () => {
+    setLoadingSent(true);
+    try {
+      const res = await fetch("/api/admin/notifications");
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || statusMessage(res.status));
+      setSentBatches(Array.isArray(data.sent) ? data.sent : []);
+      setSentError("");
+    } catch (err) {
+      setSentError(err instanceof Error ? err.message : "Couldn't load the sent notifications");
+    } finally {
+      setLoadingSent(false);
+    }
+  };
 
   const loadSupport = async () => {
     try {
@@ -95,6 +124,7 @@ export default function AdminNotificationsPage() {
 
   useEffect(() => {
     void loadSupport();
+    void loadSent();
   }, []);
 
   useEffect(() => {
@@ -210,6 +240,7 @@ export default function AdminNotificationsPage() {
       );
       setTitle("");
       setMessage("");
+      void loadSent();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Couldn't send the notification");
     } finally {
@@ -229,6 +260,7 @@ export default function AdminNotificationsPage() {
       </p>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+      <div className="space-y-6">
       <div className="bg-white border border-[#e0e0e0] rounded-lg p-5 space-y-5">
         {/* Audience */}
         <div>
@@ -492,6 +524,67 @@ export default function AdminNotificationsPage() {
             {sending ? "Sending…" : "Send"}
           </button>
         </div>
+      </div>
+
+      {/* Sent notifications: one entry per send, with read / total recipients. */}
+      <div className="bg-white border border-[#e0e0e0] rounded-lg">
+        <div className="px-4 py-3 border-b border-[#e0e0e0] flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Send className="w-4 h-4 text-[#006633]" />
+            <h2 className="text-sm font-semibold text-[#333]">Sent notifications</h2>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadSent()}
+            disabled={loadingSent}
+            className="flex items-center gap-1 text-xs font-medium text-[#006633] hover:underline disabled:opacity-50"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loadingSent ? "animate-spin" : ""}`} />
+            Refresh
+          </button>
+        </div>
+        {loadingSent && sentBatches.length === 0 ? (
+          <div className="px-4 py-6 flex items-center gap-2 text-sm text-[#666]">
+            <Loader2 className="w-4 h-4 animate-spin" />
+            Loading sent notifications…
+          </div>
+        ) : sentError ? (
+          <div className="px-4 py-6 text-sm text-red-600">{sentError}</div>
+        ) : sentBatches.length === 0 ? (
+          <div className="px-4 py-6 text-sm text-[#999]">You have not sent a notification yet.</div>
+        ) : (
+          <div className="divide-y divide-[#e0e0e0]">
+            {sentBatches.map((b) => {
+              const allRead = b.total > 0 && b.read >= b.total;
+              return (
+                <div key={b.key} className="px-4 py-3 flex items-start justify-between gap-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-semibold text-[#333] break-words">{b.title}</p>
+                    <p className="text-sm text-[#666] mt-0.5 whitespace-pre-line break-words">
+                      {b.message.length > 140 ? `${b.message.slice(0, 140)}…` : b.message}
+                    </p>
+                    <p className="text-xs text-[#999] mt-1">
+                      {new Date(b.created_at).toLocaleString()}
+                    </p>
+                  </div>
+                  <span
+                    className={`text-xs font-semibold px-2 py-1 rounded-full border whitespace-nowrap flex-shrink-0 ${
+                      allRead
+                        ? "text-green-700 bg-green-50 border-green-200"
+                        : b.read > 0
+                          ? "text-amber-700 bg-amber-50 border-amber-200"
+                          : "text-[#666] bg-[#f5f5f5] border-[#e0e0e0]"
+                    }`}
+                    title={`${b.read} of ${b.total} users have seen this`}
+                  >
+                    {b.read}/{b.total} seen
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
       </div>
 
       {/* Help & support: messages sent from the student help desk. */}

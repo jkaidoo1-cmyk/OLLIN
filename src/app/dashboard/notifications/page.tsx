@@ -4,12 +4,13 @@ import { useEffect, useState } from "react";
 import {
   getNotifications,
   markAllNotificationsRead,
+  markNotificationRead,
   deleteNotification,
   clearAllNotifications,
   Notification,
 } from "@/lib/local";
 import { useResource } from "@/lib/prefetch";
-import { Bell, Trash2 } from "lucide-react";
+import { Bell, Trash2, X } from "lucide-react";
 import { SkeletonPanel } from "@/components/Skeleton";
 
 export default function NotificationsPage() {
@@ -18,6 +19,7 @@ export default function NotificationsPage() {
   const { data: warmed, loading: warmLoading, reload } = useResource("notifications", getNotifications);
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [loading, setLoading] = useState(true);
+  const [openId, setOpenId] = useState<string | null>(null);
 
   useEffect(() => {
     if (warmLoading) return;
@@ -37,15 +39,30 @@ export default function NotificationsPage() {
     setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
   };
 
+  const openNotification = async (notif: Notification) => {
+    setOpenId(notif.id);
+    // Opening it counts as reading it, so the dot on the bell clears.
+    if (!notif.read) {
+      setNotifications((prev) =>
+        prev.map((n) => (n.id === notif.id ? { ...n, read: true } : n))
+      );
+      await markNotificationRead(notif.id);
+    }
+  };
+
   const handleDelete = async (id: string) => {
     await deleteNotification(id);
     setNotifications((prev) => prev.filter((n) => n.id !== id));
+    if (openId === id) setOpenId(null);
   };
 
   const handleClearAll = async () => {
     await clearAllNotifications();
     setNotifications([]);
+    setOpenId(null);
   };
+
+  const openNotif = notifications.find((n) => n.id === openId) || null;
 
 
 
@@ -86,7 +103,16 @@ export default function NotificationsPage() {
               return (
                 <div
                   key={notif.id}
-                  className={`px-4 py-3.5 flex items-start gap-3 ${
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => void openNotification(notif)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      void openNotification(notif);
+                    }
+                  }}
+                  className={`px-4 py-3.5 flex items-start gap-3 cursor-pointer hover:bg-[#f6faf6] ${
                     !notif.read ? "bg-[#f8fdf8]" : ""
                   }`}
                 >
@@ -112,7 +138,10 @@ export default function NotificationsPage() {
                     </p>
                   </div>
                   <button
-                    onClick={() => handleDelete(notif.id)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void handleDelete(notif.id);
+                    }}
                     className="p-1 rounded hover:bg-red-50 text-[#999] hover:text-red-500 transition-colors flex-shrink-0"
                     title="Delete notification"
                     aria-label="Delete notification"
@@ -122,6 +151,42 @@ export default function NotificationsPage() {
                 </div>
               );
             })}
+          </div>
+        </div>
+      )}
+
+      {openNotif && (
+        <div
+          className="fixed inset-0 z-[100] bg-black/40 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label={openNotif.title}
+          onClick={() => setOpenId(null)}
+        >
+          <div
+            className="bg-white rounded-lg w-full max-w-lg max-h-[85vh] overflow-y-auto shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 px-4 py-3 border-b border-[#e0e0e0]">
+              <div className="min-w-0">
+                <h2 className="text-base font-semibold text-[#333] break-words">
+                  {openNotif.title}
+                </h2>
+                <p className="text-xs text-[#999] mt-0.5">
+                  {new Date(openNotif.created_at).toLocaleString()}
+                </p>
+              </div>
+              <button
+                onClick={() => setOpenId(null)}
+                className="p-1 rounded hover:bg-black/5 text-[#666] flex-shrink-0"
+                aria-label="Close notification"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="px-4 py-4 text-sm text-[#444] whitespace-pre-line break-words">
+              {openNotif.message}
+            </p>
           </div>
         </div>
       )}

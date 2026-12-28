@@ -131,6 +131,9 @@ export async function POST(request: NextRequest) {
     }
 
     let sent = 0;
+    // One timestamp for the whole fan-out, so every recipient row of this send
+    // groups into one entry in the admin "Sent notifications" list.
+    const now = new Date().toISOString();
 
     if (uuidRecipients.length > 0) {
       if (!adminClient) {
@@ -145,6 +148,7 @@ export async function POST(request: NextRequest) {
           title,
           message,
           type,
+          created_at: now,
         }));
         const { error } = await adminClient.from("notifications").insert(rows);
         if (error) {
@@ -165,7 +169,6 @@ export async function POST(request: NextRequest) {
     }
 
     if (fileRecipients.length > 0) {
-      const now = new Date().toISOString();
       const notifs = readNotifsFile();
       for (const user_id of fileRecipients) {
         notifs.unshift({
@@ -201,5 +204,97 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     console.error("[admin.notifications]", error);
     return NextResponse.json({ error: "Couldn't send the notification." }, { status: 500 });
+  }
+}
+
+interface SentBatch {
+  key: string;
+  title: string;
+  message: string;
+  type: string;
+  created_at: string;
+  total: number;
+  read: number;
+  unread: number;
+}
+
+/** Support threads and the automatic quiz note are not admin sends. */
+const isAdminSend = (title: string) =>
+  !!title &&
+  !title.startsWith("Support:") &&
+  !title.startsWith("Re: Support:") &&
+  title !== "Quiz published";
+
+/**
+ * GET /api/admin/notifications — the admin's sent notifications, one entry per
+ * send, with how many recipients have read each one (read / total).
+ */
+export async function GET(request: NextRequest) {
+  const admin = await getSessionAdmin(request);
+  if (!admin) {
+    return NextResponse.json({ error: "Admin access required" }, { status: 403 });
+  }
+  try {
+    type Row = { title: string; message: string; type: string; read: boolean; created_at: string };
+    const rows: Row[] = [];
+    const client = await createAdminClient();
+    if (client) {
+      const PAGE = 1000;
+      for (let from = 0; from < 200_000; from += PAGE) {
+        const { data, error } = await client
+          .from("notifications")
+          .select("title,message,type,read,created_at")
+          .order("created_at", { ascending: false })
+          .range(from, from + PAGE - 1);
+        if (error) {
+          console.error("[admin.notifications] could not list sent:", error.message);
+          break;
+        }
+        const page = (data || []) as Row[];
+        rows.push(...page);
+        if (page.length < PAGE) break;
+      }
+    }
+    for (const n of readNotifsFile()) {
+      rows.push({
+        title: n.title,
+        message: n.message,
+        type: n.type,
+        read: !!n.read,
+        created_at: n.created_at,
+      });
+    }
+
+    const groups = new Map<string, SentBatch>();
+    for (const r of rows) {
+      if (!isAdminSend(r.title)) continue;
+      const at = new Date(r.created_at).getTime();
+      if (Number.isNaN(at)) continue;
+      // Recipients of one send share the title, message, type and timestamp.
+      const key = `${at}|${r.title}|${r.message}|${r.type}`;
+      const g = groups.get(key);
+      if (g) {
+        g.total += 1;
+        if (r.read) g.read += 1;
+      } else {
+        groups.set(key, {
+          key,
+          title: r.title,
+          message: r.message,
+          type: r.type,
+          created_at: new Date(at).toISOString(),
+          total: 1,
+          read: r.read ? 1 : 0,
+          unread: 0,
+        });
+      }
+    }
+    const sent = [...groups.values()]
+      .map((g) => ({ ...g, unread: g.total - g.read }))
+      .sort((a, b) => b.created_at.localeCompare(a.created_at))
+      .slice(0, 50);
+    return NextResponse.json({ sent });
+  } catch {
+    return NextResponse.json({ error: "Couldn't load the sent notifications." }, { status: 500 });
   }
 }
