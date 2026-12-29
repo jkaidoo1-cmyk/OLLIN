@@ -1,6 +1,6 @@
 "use client";
 
-import { useId } from "react";
+import { useEffect, useId, useState } from "react";
 import {
   normalizeFigure,
   type QuestionFigure as FigureData,
@@ -79,6 +79,40 @@ export function QuestionFigure({ figure }: { figure?: FigureData | null }) {
  * a very tall page, so one picture never pushes the answer box far down.
  */
 function ImageFigure({ fig }: { fig: FigureData }) {
+  const [open, setOpen] = useState(false);
+
+  const show = () => {
+    if (open) return;
+    // One history entry for the overlay, so Back closes it and keeps the quiz.
+    window.history.pushState({ ollinImageOverlay: true }, "");
+    setOpen(true);
+  };
+
+  const hide = () => {
+    if (window.history.state?.ollinImageOverlay) {
+      // Goes back to the quiz entry; the popstate handler closes the overlay.
+      window.history.back();
+    } else {
+      setOpen(false);
+    }
+  };
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (window.history.state?.ollinImageOverlay) window.history.back();
+      else setOpen(false);
+    };
+    // Back (or hide, which calls history.back) closes the overlay.
+    const onPop = () => setOpen(false);
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("popstate", onPop);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("popstate", onPop);
+    };
+  }, []);
+
   if (!fig.src) {
     return (
       <p className="text-[11px] text-[#999] text-center py-4">
@@ -90,8 +124,12 @@ function ImageFigure({ fig }: { fig: FigureData }) {
     <div>
       <a
         href={fig.src}
-        target="_blank"
-        rel="noreferrer"
+        onClick={(e) => {
+          // Show the picture in an overlay, not a new page. The browser Back
+          // button would otherwise leave the quiz.
+          e.preventDefault();
+          show();
+        }}
         className="block"
         title="Open the picture full size"
       >
@@ -104,14 +142,41 @@ function ImageFigure({ fig }: { fig: FigureData }) {
           decoding="async"
         />
       </a>
-      <a
-        href={fig.src}
-        target="_blank"
-        rel="noreferrer"
+      <button
+        type="button"
+        onClick={show}
         className="mt-1 inline-block text-[11px] text-[#0d6b3d] underline"
       >
         Open the picture full size
-      </a>
+      </button>
+      {open && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={fig.caption || fig.title || "Picture for the question"}
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 p-2"
+          onClick={hide}
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={fig.src}
+            alt={fig.caption || fig.title || "Picture for the question"}
+            className="max-h-[92vh] max-w-full object-contain bg-white rounded"
+          />
+          <button
+            type="button"
+            onClick={(e) => {
+              // Stop here: the backdrop click below would go back a second time.
+              e.stopPropagation();
+              hide();
+            }}
+            aria-label="Close the picture"
+            className="absolute top-3 right-3 w-10 h-10 rounded-full bg-white/90 text-[#333] text-xl leading-none flex items-center justify-center shadow"
+          >
+            ×
+          </button>
+        </div>
+      )}
     </div>
   );
 }
