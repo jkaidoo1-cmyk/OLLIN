@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { enableLocalMode } from "@/lib/local";
+import { enableLocalMode, getLocalUser, isLocalMode } from "@/lib/local";
 import { clearResourceCache } from "@/lib/prefetch";
 import { clearOfflineData, markOfflineOwner } from "@/lib/offline";
 import { rememberSession, recallSession } from "@/lib/offline-session";
@@ -33,6 +33,34 @@ export default function LoginPage() {
       queueMicrotask(() => setError("Your session has expired. Please log in again."));
     }
   }, []);
+
+  // A signed-in user should not see the login form again.
+  useEffect(() => {
+    if (window.location.search.includes("expired=1")) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        if (isLocalMode()) {
+          const local = getLocalUser();
+          if (local) {
+            router.replace(local.role === "admin" ? "/admin" : "/dashboard");
+            return;
+          }
+        }
+        const res = await fetch("/api/auth/me");
+        if (!res.ok || cancelled) return;
+        const data = await res.json().catch(() => ({}));
+        if (data?.user) {
+          router.replace(data.user.role === "admin" ? "/admin" : "/dashboard");
+        }
+      } catch {
+        // Stay on the form when the session check fails.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [router]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();

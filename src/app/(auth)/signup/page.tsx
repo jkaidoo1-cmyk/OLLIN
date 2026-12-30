@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { enableLocalMode } from "@/lib/local";
+import { enableLocalMode, getLocalUser, isLocalMode } from "@/lib/local";
 import { clearResourceCache } from "@/lib/prefetch";
 import { clearOfflineData } from "@/lib/offline";
 import { Brand, BrandSpinner } from "@/components/Logo";
@@ -34,6 +34,33 @@ export default function SignupPage() {
   const { pending: loading, begin, end } = usePendingAction();
   const [error, setError] = useState("");
   const router = useRouter();
+
+  // A signed-in user should not see the signup form again.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        if (isLocalMode()) {
+          const local = getLocalUser();
+          if (local) {
+            router.replace(local.role === "admin" ? "/admin" : "/dashboard");
+            return;
+          }
+        }
+        const res = await fetch("/api/auth/me");
+        if (!res.ok || cancelled) return;
+        const data = await res.json().catch(() => ({}));
+        if (data?.user) {
+          router.replace(data.user.role === "admin" ? "/admin" : "/dashboard");
+        }
+      } catch {
+        // Stay on the form when the session check fails.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [router]);
 
   useEffect(() => {
     let cancelled = false;

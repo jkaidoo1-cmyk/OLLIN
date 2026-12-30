@@ -6,7 +6,7 @@ import {
   writeSavedQuizzes,
   type SavedQuizLink,
 } from "@/lib/local-saved-quizzes";
-import { getSessionAdmin } from "@/lib/session";
+import { getSessionAdmin, getSessionUser } from "@/lib/session";
 import { recordAdminAction } from "@/lib/audit";
 import { createAdminClient } from "@/lib/supabase/server";
 import { isEphemeralHost } from "@/lib/server-host";
@@ -79,12 +79,58 @@ async function sbReadSaved(): Promise<SavedQuizLink[] | null> {
   }));
 }
 
-// GET — list all saved quiz↔course links (public read; students use this)
-export async function GET() {
+/**
+ * The course ids the caller's class can see, or null when the caller has no
+ * class data (then no narrowing is applied). Same rules as /api/courses?mine=1:
+ * year must be empty or match; a programme match is required when the class
+ * has programme rows this year; semester must be empty or match.
+ */
+async function visibleCourseIdsFor(request: NextRequest): Promise<Set<string> | null> {
+  try {
+    const user = await getSessionUser(request);
+    if (!user || user.program_id == null || user.current_year == null) return null;
+    const supabase = await createAdminClient();
+    if (!supabase) return null;
+    const programId = user.program_id;
+    const year = user.current_year;
+    const semester = user.current_semester ?? null;
+    const rows: Array<{ id: string; program_id?: string | null; year?: number | null; semester?: number | null }> = [];
+    const PAGE = 1000;
+    for (let from = 0; ; from += PAGE) {
+      const { data, error } = await supabase
+        .from("courses")
+        .select("id, program_id, year, semester")
+        .order("id")
+        .range(from, from + PAGE - 1);
+      if (error || !data) break;
+      rows.push(...data);
+      if (data.length < PAGE) break;
+    }
+    if (rows.length === 0) return null;
+    const thisYear = rows.filter((c) => c.year == null || c.year === year);
+    const mineThisYear = thisYear.filter((c) => c.program_id === programId);
+    const visible = thisYear.filter((c) => {
+      if (mineThisYear.length > 0 && c.program_id && c.program_id !== programId) return false;
+      if (semester != null && c.semester != null && c.semester !== semester) return false;
+      return true;
+    });
+    return new Set(visible.map((c) => c.id));
+  } catch {
+    return null;
+  }
+}
+
+// GET — list saved quiz↔course links. `?mine=1` keeps only links to the
+// courses the signed-in student's class can see (the page shows only those).
+export async function GET(request: NextRequest) {
   try {
     const sb = await sbReadSaved();
-    if (sb) return NextResponse.json({ saved: sb });
-    return NextResponse.json({ saved: readSavedQuizzes() });
+    let saved = sb ?? readSavedQuizzes();
+    if (request.nextUrl.searchParams.get("mine") === "1") {
+      const visible = await visibleCourseIdsFor(request);
+      if (visible) saved = saved.filter((l) => visible.has(l.course_id));
+    }
+    return NextResponse.json({ saved });
   } catch (error) {
     return NextResponse.json(
       { error: error instanceof Error ? error.message : "Failed to fetch saved quizzes" },

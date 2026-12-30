@@ -35,35 +35,50 @@ export async function readMyQuizzes(session: {
           .range(from, to)
       );
       if (!quizResult.error && quizResult.data) quizzes = quizResult.data;
-      // Courses exceed 1000 rows, so read every page; a single select cut the
-      // list at 1000 and hid courses from the page's filters.
+      // Quizzes kept in the file store (local/dev hosts, or older rows) belong
+      // to the same person and would otherwise look deleted. Read them before
+      // the course list so their courses are included too.
+      try {
+        const { readServerQuizzes } = await import("@/lib/data");
+        const seen = new Set(quizzes.map((q) => q.id));
+        for (const q of readServerQuizzes() as unknown as MyQuizRow[]) {
+          if (q.host_id === session.id && !seen.has(q.id)) quizzes.push(q);
+        }
+      } catch (error) {
+        console.error("my-quizzes: file store read failed", error);
+      }
+      // The page only needs the courses its own quizzes are filed under. The
+      // whole catalogue (1,400+ rows, ~460 KB) was sent with every load, even
+      // to a student who hosts no quizzes. Read just the referenced rows.
+      const wanted = new Set(
+        quizzes
+          .map((q) => q.course_id)
+          .filter((id): id is string => typeof id === "string" && id.length > 0)
+      );
       const courseRows: CourseRow[] = [];
-      for (let from = 0; ; from += 1000) {
+      const wantedIds = [...wanted];
+      for (let i = 0; i < wantedIds.length; i += 100) {
         const { data, error } = await admin
           .from("courses")
           .select("*")
-          .order("id", { ascending: true })
-          .range(from, from + 999);
+          .in("id", wantedIds.slice(i, i + 100))
+          .order("id", { ascending: true });
         if (error) break;
         courseRows.push(...((data || []) as CourseRow[]));
-        if (!data || data.length < 1000) break;
       }
       courses = courseRows;
+    } else {
+      try {
+        const { readServerQuizzes } = await import("@/lib/data");
+        quizzes = (readServerQuizzes() as unknown as MyQuizRow[]).filter(
+          (q) => q.host_id === session.id
+        );
+      } catch (error) {
+        console.error("my-quizzes: file store read failed", error);
+      }
     }
   } catch (error) {
     console.error("my-quizzes: Supabase read failed", error);
-  }
-
-  // Quizzes kept in the file store (local/dev hosts, or older rows) belong to
-  // the same person and would otherwise look deleted.
-  try {
-    const { readServerQuizzes } = await import("@/lib/data");
-    const seen = new Set(quizzes.map((q) => q.id));
-    for (const q of readServerQuizzes() as unknown as MyQuizRow[]) {
-      if (q.host_id === session.id && !seen.has(q.id)) quizzes.push(q);
-    }
-  } catch (error) {
-    console.error("my-quizzes: file store read failed", error);
   }
 
   return { quizzes, courses };

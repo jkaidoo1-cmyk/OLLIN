@@ -80,7 +80,7 @@ export default function ProfilePage() {
           return data.courses || [];
         }),
         warmResource("saved-quizzes", async () => {
-          const res = await fetch("/api/saved-quizzes");
+          const res = await fetch("/api/saved-quizzes?mine=1");
           const data = await res.json().catch(() => ({ saved: [] }));
           return data.saved || [];
         }),

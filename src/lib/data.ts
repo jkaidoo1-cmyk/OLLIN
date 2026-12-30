@@ -37,6 +37,7 @@ import {
   serverGetLocalProgramById,
 } from "./server-local";
 import { generateQuizCode } from "./utils";
+import { normalizeShareCode, shareCodeCandidates } from "./share-code";
 import { readFileSync, writeFileSync, existsSync } from "fs";
 import { join } from "path";
 
@@ -321,7 +322,7 @@ export async function getQuizByCode(
 ): Promise<Quiz | null> {
   // Codes are matched in normalized form (alphanumerics only, uppercase) so
   // "cez772", "CEZ-772", and " cez-772 " all find the same quiz.
-  const norm = code.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+  const norm = normalizeShareCode(code);
 
   if (checkLocal(local)) {
     if (isServer) {
@@ -345,27 +346,30 @@ export async function getQuizByCode(
     // like Vercel where only the built-in seed and files exist.
     return serverGetLocalQuizByCode(code) || null;
   }
-  const { data, error } = await supabase
+  // Indexed lookup on the stored code: typed form, dashless form, and a dash
+  // at every split point. Stored codes keep their dash ("CEZ-772"), so the old
+  // exact match missed and every lookup read the whole quizzes table.
+  const { data: matches, error } = await supabase
     .from("quizzes")
     .select("*")
-    .eq("share_code", code)
-    .single();
+    .in("share_code", shareCodeCandidates(code))
+    .limit(1);
+  if (!error && matches && matches.length > 0) return matches[0];
 
-  if (error && norm) {
-    // Exact match failed — fall back to a normalized comparison. Page through
+  if (norm) {
+    // Still no match — fall back to a normalized comparison. Page through
     // every quiz, because one Supabase read stops at 1000 rows.
     const { readAllPages } = await import("./supabase-paged");
     const { data: all } = await readAllPages<Quiz>((from, to) =>
       supabase.from("quizzes").select("*").order("id", { ascending: true }).range(from, to)
     );
     const match = (all || []).find(
-      (q) => (q.share_code || "").replace(/[^A-Za-z0-9]/g, "").toUpperCase() === norm
+      (q) => normalizeShareCode(q.share_code) === norm
     );
     if (match) return match;
   }
 
-  if (error) return null;
-  return data;
+  return null;
 }
 
 /**

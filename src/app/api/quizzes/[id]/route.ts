@@ -4,6 +4,7 @@ import { getQuizById, getQuizByIdAsAdmin, getQuizByCode, deleteQuiz } from "@/li
 import { serverError } from "@/lib/api-errors";
 import { normalizeFigure, normalizePreamble, isMissingOptionalColumn, type QuestionFigure } from "@/lib/question-figure";
 import { checkThrottle } from "@/lib/rate-limit";
+import { shareCodeCandidates, normalizeShareCode } from "@/lib/share-code";
 import type { Quiz, Question } from "@/lib/types";
 
 /** Row shape written to the questions table when a quiz is edited. */
@@ -47,7 +48,7 @@ export async function GET(
     // Users type codes on their phone in any form: "cez772", "cez-772",
     // " CEZ-772 ". Normalize (strip non-alphanumerics, uppercase) before
     // matching — stored codes compare in the same normalized form.
-    const norm = rawId.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+    const norm = normalizeShareCode(rawId);
 
     const local = isLocalRequest(request);
 
@@ -96,13 +97,15 @@ export async function GET(
             if (!error && data) sbQuiz = data;
           }
           if (!sbQuiz) {
-            // Try share code lookup
-            const { data, error } = await admin
+            // Indexed share-code lookup: typed form, dashless form, and dashed
+            // forms at each split point (stored codes keep a dash such as
+            // "OLLIN-75B923"), so a normal lookup never reads the whole table.
+            const { data: matches, error } = await admin
               .from("quizzes")
               .select("*")
-              .eq("share_code", norm)
-              .single();
-            if (!error && data) sbQuiz = data;
+              .in("share_code", shareCodeCandidates(rawId))
+              .limit(1);
+            if (!error && matches && matches.length > 0) sbQuiz = matches[0];
           }
           if (!sbQuiz && norm) {
             // Normalized code lookup — page through every quiz, not only the

@@ -4,6 +4,7 @@ import type { Quiz, Question } from "@/lib/types";
 import { serverGetLocalQuizByCode } from "@/lib/server-local";
 import { isEphemeralHost, isLocalRequest } from "@/lib/server-host";
 import { serverError } from "@/lib/api-errors";
+import { shareCodeCandidates, normalizeShareCode } from "@/lib/share-code";
 
 // POST — join a quiz by share code
 export async function POST(request: NextRequest) {
@@ -19,7 +20,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const norm = code.trim().toUpperCase().replace(/[^A-Za-z0-9]/g, "");
+    const norm = normalizeShareCode(code);
     let quiz: Quiz | null = null;
 
     // 1. Check Supabase via admin client (handles published quizzes in Supabase)
@@ -28,12 +29,15 @@ export async function POST(request: NextRequest) {
       const admin = await createAdminClient();
       if (admin) {
         let sbQuiz = null;
-        const { data, error } = await admin
+        // Indexed lookup on the stored code: the typed form, the dashless
+        // form, and dashed forms at each split point (stored codes keep a
+        // dash, e.g. "OLLIN-75B923"). This avoids reading every quiz row.
+        const { data: matches, error } = await admin
           .from("quizzes")
           .select("*")
-          .eq("share_code", norm)
-          .single();
-        if (!error && data) sbQuiz = data;
+          .in("share_code", shareCodeCandidates(code))
+          .limit(1);
+        if (!error && matches && matches.length > 0) sbQuiz = matches[0];
         if (!sbQuiz && norm) {
           // Normalized lookup — page through every quiz, not just the newest
           // 1000 rows Supabase returns in one read.

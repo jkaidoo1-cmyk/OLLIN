@@ -175,7 +175,7 @@ export default function TestQuizzesPage() {
   const { data: savedLinks, loading: savedLoading } = useResource<SavedLink[]>(
     "saved-quizzes",
     async () => {
-      const res = await fetch("/api/saved-quizzes");
+      const res = await fetch("/api/saved-quizzes?mine=1");
       const data = await res.json().catch(() => ({ saved: [] }));
       return data.saved || [];
     }

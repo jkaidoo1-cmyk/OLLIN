@@ -173,7 +173,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         }),
         warmResource("saved-quizzes", async () => {
           try {
-            const res = await fetch("/api/saved-quizzes");
+            const res = await fetch("/api/saved-quizzes?mine=1");
             const data = await res.json();
             return data.saved || [];
           } catch { return []; }
