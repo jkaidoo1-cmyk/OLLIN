@@ -17,9 +17,15 @@ interface MyAttempt {
   correct_answers: number;
   total_questions: number;
   time_taken_seconds: number | null;
-  completed_at: string;
+  started_at?: string | null;
+  completed_at: string | null;
   answers: Record<string, string> | null;
   status?: string;
+}
+
+interface ReviewData {
+  questions: ReviewQuestion[];
+  answers: Record<string, string>;
 }
 
 interface ReviewQuestion {
@@ -72,7 +78,7 @@ export default function MyAttemptsPage() {
   const [attempts, setAttempts] = useState<MyAttempt[]>([]);
   const [loading, setLoading] = useState(true);
   const [expanded, setExpanded] = useState<string | null>(null);
-  const [reviewData, setReviewData] = useState<Record<string, ReviewQuestion[]>>({});
+  const [reviewData, setReviewData] = useState<Record<string, ReviewData>>({});
   const [reviewLoading, setReviewLoading] = useState<string | null>(null);
   const [reviewError, setReviewError] = useState<Record<string, string>>({});
   const offline = useOffline();
@@ -94,14 +100,23 @@ export default function MyAttemptsPage() {
   }, [warmed, warmLoading]);
 
   const loadReview = async (attempt: MyAttempt) => {
-    if (reviewData[attempt.id] || !attempt.answers) return;
+    // The list endpoint sends no answers (they live in attempt_answers in the
+    // database), so the owner-scoped review endpoint supplies both questions
+    // and the answers chosen for this attempt.
+    if (reviewData[attempt.id] || attempt.status === "in_progress") return;
     setReviewLoading(attempt.id);
     setReviewError((prev) => ({ ...prev, [attempt.id]: "" }));
     try {
-      // Owner-scoped endpoint returns questions WITH correct answers
       const res = await fetch(`/api/attempts/${attempt.id}/review`);
+      if (!res.ok) throw new Error("Review unavailable");
       const data = await res.json();
-      setReviewData((prev) => ({ ...prev, [attempt.id]: data.questions || [] }));
+      setReviewData((prev) => ({
+        ...prev,
+        [attempt.id]: {
+          questions: data.questions || [],
+          answers: data.attempt?.answers || attempt.answers || {},
+        },
+      }));
     } catch {
       // Offline and this review was never cached: say why instead of claiming
       // the quiz's questions are gone. Reopening the attempt retries.
@@ -158,7 +173,11 @@ export default function MyAttemptsPage() {
         <div className="space-y-2">
           {attempts.map((a) => {
             const isOpen = expanded === a.id;
-            const questions = reviewData[a.id];
+            const review = reviewData[a.id];
+            const questions = review?.questions;
+            const selectedAnswers = review?.answers;
+            const unfinished = a.status === "in_progress";
+            const when = a.completed_at || a.started_at || null;
             return (
               <div key={a.id} className="list-card">
                 <button
@@ -170,8 +189,12 @@ export default function MyAttemptsPage() {
                   ) : (
                     <ChevronRight className="w-4 h-4 text-[#999] flex-shrink-0" />
                   )}
-                  <div className={`w-12 h-12 rounded-[14px] flex items-center justify-center flex-shrink-0 font-bold ${scoreColor(a.score_percentage)}`}>
-                    <span className="text-sm">{a.score_percentage}%</span>
+                  <div className={`w-12 h-12 rounded-[14px] flex items-center justify-center flex-shrink-0 font-bold ${unfinished ? "text-slate-500 bg-slate-50" : scoreColor(a.score_percentage)}`}>
+                    {unfinished ? (
+                      <Clock className="w-4 h-4" />
+                    ) : (
+                      <span className="text-sm">{a.score_percentage}%</span>
+                    )}
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-medium text-[#333] truncate">
@@ -179,15 +202,20 @@ export default function MyAttemptsPage() {
                       {a.status === "timed_out" && (
                         <span className="ml-2 text-[10px] font-medium text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded align-middle">Timed out — not submitted</span>
                       )}
+                      {unfinished && (
+                        <span className="ml-2 text-[10px] font-medium text-slate-600 bg-slate-100 border border-slate-200 px-1.5 py-0.5 rounded align-middle">Not finished</span>
+                      )}
                     </p>
                     <div className="flex items-center gap-3 mt-0.5 text-xs text-[#999]">
                       {/* Older rows can carry a zero total; a bare count reads
                           better than "29/0". */}
-                      <span>
-                        {a.total_questions
-                          ? `${a.correct_answers}/${a.total_questions} correct`
-                          : `${a.correct_answers} correct`}
-                      </span>
+                      {!unfinished && (
+                        <span>
+                          {a.total_questions
+                            ? `${a.correct_answers}/${a.total_questions} correct`
+                            : `${a.correct_answers} correct`}
+                        </span>
+                      )}
                       {a.time_taken_seconds != null && (
                         <span className="flex items-center gap-1">
                           <Clock className="w-3 h-3" />
@@ -196,10 +224,10 @@ export default function MyAttemptsPage() {
                             : `${a.time_taken_seconds}s`}
                         </span>
                       )}
-                      <span>{new Date(a.completed_at).toLocaleDateString()}</span>
+                      {when && <span>{new Date(when).toLocaleDateString()}</span>}
                     </div>
                   </div>
-                  {a.answers && (
+                  {!unfinished && (
                     <span className="text-[10px] text-[#006633] bg-green-50 px-2 py-1 rounded flex-shrink-0">
                       Review
                     </span>
@@ -208,22 +236,28 @@ export default function MyAttemptsPage() {
 
                 {isOpen && (
                   <div className="px-4 pb-4 pt-1 border-t border-[#f0f0f0]">
-                    {!a.answers ? (
-                      <p className="text-xs text-[#999] py-3">
-                        Answer details weren&apos;t recorded for this attempt.
-                      </p>
-                    ) : reviewLoading === a.id ? (
+                    {reviewLoading === a.id ? (
                       <p className="text-xs text-[#999] py-3">Loading review…</p>
                     ) : reviewError[a.id] ? (
                       <p className="text-xs text-[#999] py-3">{reviewError[a.id]}</p>
-                    ) : !questions || questions.length === 0 ? (
+                    ) : !questions ? (
+                      <p className="text-xs text-[#999] py-3">
+                        {unfinished
+                          ? "This attempt is not finished yet. Finish it to see the review."
+                          : "No review is available for this attempt."}
+                      </p>
+                    ) : !selectedAnswers || Object.keys(selectedAnswers).length === 0 ? (
+                      <p className="text-xs text-[#999] py-3">
+                        Answer details weren&apos;t recorded for this attempt.
+                      </p>
+                    ) : questions.length === 0 ? (
                       <p className="text-xs text-[#999] py-3">
                         The questions for this quiz are no longer available.
                       </p>
                     ) : (
                       <div className="space-y-3 pt-2">
                         {questions.map((q, idx) => {
-                          const selected = a.answers?.[q.id] || null;
+                          const selected = selectedAnswers[q.id] || null;
                           const isCorrect = !!selected && norm(selected) === norm(q.correct_answer);
                           const optionLetter = (i: number) => String.fromCharCode(65 + i);
                           return (

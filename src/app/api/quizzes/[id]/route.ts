@@ -174,7 +174,7 @@ export async function GET(
       if (quiz.status === "draft") {
         return NextResponse.json({ error: "Quiz not found" }, { status: 404 });
       }
-      const throttle = checkThrottle(request, "offline-bundle", 30, 60_000);
+      const throttle = checkThrottle(request, "offline-bundle", 120, 60_000);
       if (throttle.blocked) {
         return NextResponse.json(
           { error: throttle.message },

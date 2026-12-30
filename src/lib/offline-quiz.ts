@@ -253,18 +253,31 @@ export async function fetchAndSaveQuizBundle(code: string): Promise<boolean> {
   // listed quiz on every visit kept the phone busy for no gain.
   const stored = getQuizBundleByCode(code);
   if (stored && Date.now() - (Date.parse(stored.savedAt) || 0) < BUNDLE_TTL_MS) return false;
+  const url = `/api/quizzes/${encodeURIComponent(code)}?include=offline`;
   try {
-    const res = await fetch(`/api/quizzes/${encodeURIComponent(code)}?include=offline`);
-    if (!res.ok) return false;
-    const data = await res.json();
-    if (!data?.quiz || data.quiz.status === "draft" || !Array.isArray(data.questions) || !data.questions.length) {
-      return false;
+    for (let tryNo = 0; tryNo < 2; tryNo++) {
+      const res = await fetch(url);
+      // The server limits how many papers one device may save per minute.
+      // A long study list can reach that limit, so wait as told and try once
+      // more instead of dropping the rest of the list.
+      if (res.status === 429 && tryNo === 0) {
+        const retryAfter = Number(res.headers.get("Retry-After")) || 5;
+        const waitMs = Math.min(30_000, Math.max(1, retryAfter) * 1000);
+        await new Promise((resolve) => setTimeout(resolve, waitMs));
+        continue;
+      }
+      if (!res.ok) return false;
+      const data = await res.json();
+      if (!data?.quiz || data.quiz.status === "draft" || !Array.isArray(data.questions) || !data.questions.length) {
+        return false;
+      }
+      return saveQuizBundle({
+        quiz: data.quiz,
+        questions: data.questions,
+        savedAt: new Date().toISOString(),
+      });
     }
-    return saveQuizBundle({
-      quiz: data.quiz,
-      questions: data.questions,
-      savedAt: new Date().toISOString(),
-    });
+    return false;
   } catch {
     return false;
   }
