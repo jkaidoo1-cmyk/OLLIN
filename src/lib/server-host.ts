@@ -19,6 +19,16 @@ export function isLocalRequest(request: Request): boolean {
   return request.headers.get("x-local-mode") === "true" && !isEphemeralHost();
 }
 
+/**
+ * True when this request's data lives in the file store: explicit local mode,
+ * or a host with a real disk and no database configured (a VPS install).
+ */
+export function isFileStoreRequest(request: Request): boolean {
+  if (isEphemeralHost()) return false;
+  if (request.headers.get("x-local-mode") === "true") return true;
+  return !process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY;
+}
+
 export function isEphemeralHost(): boolean {
   return Boolean(
     process.env.VERCEL ||

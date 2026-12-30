@@ -6,7 +6,7 @@ import type { TheoryGrade } from "@/lib/ai/theory-grader";
 import { isAnswerCorrect, loose } from "@/lib/grading";
 import { getSessionUser } from "@/lib/session";
 import { checkThrottle } from "@/lib/rate-limit";
-import { isEphemeralHost, isLocalRequest } from "@/lib/server-host";
+import { isEphemeralHost, isLocalRequest, isFileStoreRequest } from "@/lib/server-host";
 import { serverError } from "@/lib/api-errors";
 import { DB_UUID_RE, dbQuizId } from "@/lib/db-quiz-id";
 import { keepAliveResponse } from "@/lib/keep-alive";
@@ -44,7 +44,9 @@ async function handleSubmit(
 ) {
   const params = paramsPromise;
   try {
-    const local = isLocalRequest(request);
+    // Guests send no local-mode header; on a VPS with no database the file
+    // store is the live store, so the submit must use it too.
+    const local = isLocalRequest(request) || isFileStoreRequest(request);
     const { id } = await params;
     const body = await request.json();
     const { answers, participant_name, participant_email, time_taken_seconds } = body;

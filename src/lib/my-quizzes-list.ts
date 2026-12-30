@@ -68,11 +68,29 @@ export async function readMyQuizzes(session: {
       }
       courses = courseRows;
     } else {
+      // File store (VPS / local host): quizzes and their courses both live in
+      // .ollin-*.json files.
       try {
         const { readServerQuizzes } = await import("@/lib/data");
         quizzes = (readServerQuizzes() as unknown as MyQuizRow[]).filter(
           (q) => q.host_id === session.id
         );
+        const wanted = new Set(
+          quizzes
+            .map((q) => q.course_id)
+            .filter((id): id is string => typeof id === "string" && id.length > 0)
+        );
+        if (wanted.size > 0) {
+          const { readFileSync, existsSync } = await import("fs");
+          const { join } = await import("path");
+          const path = join(process.cwd(), ".ollin-courses.json");
+          if (existsSync(path)) {
+            const all = JSON.parse(readFileSync(path, "utf-8")) as CourseRow[];
+            courses = all
+              .filter((c) => wanted.has(c.id))
+              .sort((a, b) => String(a.id).localeCompare(String(b.id)));
+          }
+        }
       } catch (error) {
         console.error("my-quizzes: file store read failed", error);
       }
