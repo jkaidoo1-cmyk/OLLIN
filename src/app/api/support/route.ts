@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { existsSync, readFileSync, writeFileSync } from "fs";
+import { existsSync, readFileSync } from "fs";
+import { writeJsonFileSafe } from "@/lib/safe-json-file";
 import { join } from "path";
 import { checkThrottle } from "@/lib/rate-limit";
 import { getSessionUser } from "@/lib/session";
@@ -162,7 +163,7 @@ export async function POST(request: NextRequest) {
       });
     }
     try {
-      writeFileSync(notifsPath, JSON.stringify(notifs, null, 2));
+      writeJsonFileSafe(notifsPath, notifs);
     } catch { /* read-only fs — Supabase is the persistent store */ }
 
     return NextResponse.json({ ok: true });

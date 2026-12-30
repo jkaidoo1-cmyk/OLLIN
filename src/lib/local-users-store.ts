@@ -9,8 +9,9 @@
  * Only this module (and the auth route) reads passwords.
  */
 
-import { readFileSync, writeFileSync, existsSync } from "fs";
+import { readFileSync, existsSync } from "fs";
 import { join } from "path";
+import { writeJsonFileSafe } from "./safe-json-file";
 import { scryptSync, randomBytes, timingSafeEqual } from "crypto";
 import { DEFAULT_LOCAL_USERS, ADMIN_PASSWORD, DEMO_EMAIL } from "./local-constants";
 
@@ -139,7 +140,7 @@ export function writeLocalUsers(users: StoredLocalUser[]): boolean {
   // when nothing was saved — reporting success here would be a lie, since
   // the accounts vanish as soon as the instance is recycled.
   try {
-    writeFileSync(getUsersPath(), JSON.stringify(users, null, 2));
+    writeJsonFileSafe(getUsersPath(), users);
     return true;
   } catch {
     return false; // read-only fs — persistent storage comes from Supabase

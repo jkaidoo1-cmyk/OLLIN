@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { readServerAttempts, writeServerAttempts, saveAnswer, getQuizQuestions } from "@/lib/data";
+import { readServerAttempts, updateServerAttempts, saveAnswer, getQuizQuestions } from "@/lib/data";
 import { getSessionUser } from "@/lib/session";
 import { checkThrottle } from "@/lib/rate-limit";
 import { isAnswerCorrect } from "@/lib/grading";
@@ -119,8 +119,18 @@ export async function POST(
     // File mode keeps the autosave on the attempt row itself; the row-level
     // answer store below is the Supabase-backed path.
     if (attempt.answers && typeof attempt.answers === "object" && !Array.isArray(attempt.answers)) {
-      attempt.answers[questionId] = selected;
-      writeServerAttempts(readServerAttempts().map((a) => (a.id === id ? attempt : a)));
+      // Locked update: re-read the row now, so an answer saved at the same
+      // time (another tab or question) is not overwritten.
+      updateServerAttempts((list) =>
+        list.map((a) => {
+          if (a.id !== id) return a;
+          const row = a as unknown as AttemptRow;
+          if (row.answers && typeof row.answers === "object" && !Array.isArray(row.answers)) {
+            row.answers[questionId] = selected;
+          }
+          return a;
+        })
+      );
     }
 
     try {

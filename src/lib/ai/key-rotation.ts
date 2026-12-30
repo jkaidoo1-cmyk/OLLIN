@@ -9,8 +9,9 @@
  * Usage/error state is written back to whichever store the key came from.
  */
 
-import { readFileSync, writeFileSync, existsSync } from "fs";
+import { readFileSync, existsSync } from "fs";
 import { join } from "path";
+import { writeJsonFileSafe, updateJsonFile } from "@/lib/safe-json-file";
 
 export interface ApiKeyEntry {
   id: string;
@@ -293,7 +294,7 @@ export async function recordKeyUsage(
     key.last_used_at = new Date().toISOString();
     config.updated_at = new Date().toISOString();
     try {
-      writeFileSync(configPath, JSON.stringify(config, null, 2));
+      writeJsonFileSafe(configPath, config);
     } catch { /* read-only fs */ }
   } catch { /* non-critical */ }
 }
@@ -327,7 +328,7 @@ export async function recordKeyError(keyId: string, errorMessage: string): Promi
     key.last_error_at = new Date().toISOString();
     config.updated_at = new Date().toISOString();
     try {
-      writeFileSync(configPath, JSON.stringify(config, null, 2));
+      writeJsonFileSafe(configPath, config);
     } catch { /* read-only fs */ }
   } catch { /* non-critical */ }
 }
@@ -361,7 +362,7 @@ export async function clearKeyError(keyId: string): Promise<void> {
       key.last_error_at = undefined;
       config.updated_at = new Date().toISOString();
       try {
-        writeFileSync(configPath, JSON.stringify(config, null, 2));
+        writeJsonFileSafe(configPath, config);
       } catch { /* read-only fs */ }
     }
   } catch { /* non-critical */ }

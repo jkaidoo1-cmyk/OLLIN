@@ -1,5 +1,6 @@
-import { readFileSync, writeFileSync, existsSync } from "fs";
+import { readFileSync, existsSync } from "fs";
 import { join } from "path";
+import { writeJsonFileSafe } from "./safe-json-file";
 
 /**
  * Server-side session registry.
@@ -35,7 +36,7 @@ function readFileStore(): Record<string, SessionRecord[]> {
 
 function writeFileStore(store: Record<string, SessionRecord[]>) {
   try {
-    writeFileSync(SESSIONS_PATH(), JSON.stringify(store, null, 2));
+    writeJsonFileSafe(SESSIONS_PATH(), store);
   } catch { /* read-only fs (Vercel) */ }
 }
 

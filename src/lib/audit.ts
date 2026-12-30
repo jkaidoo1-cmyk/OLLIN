@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
-import { readFileSync, writeFileSync, existsSync } from "fs";
+import { readFileSync, existsSync } from "fs";
 import { join } from "path";
+import { updateJsonFile } from "./safe-json-file";
 
 /**
  * Admin audit log — records every admin mutation (who, what, when) to
@@ -28,13 +29,6 @@ function readAuditFile(): AuditEvent[] {
     }
   } catch { /* ignore */ }
   return [];
-}
-
-function appendAuditFile(events: AuditEvent[]) {
-  try {
-    // Trimmed to the last 5000 events; Supabase is the persistent store
-    writeFileSync(AUDIT_PATH(), JSON.stringify(events.slice(-5000), null, 2));
-  } catch { /* read-only fs (Vercel) */ }
 }
 
 /** Extract the request IP best-effort (Vercel sets x-forwarded-for). */
@@ -95,5 +89,8 @@ export async function recordAdminAction(
     }
   } catch { /* fall through to file */ }
 
-  appendAuditFile([...readAuditFile(), event]);
+  try {
+    // Locked append; trimmed to the last 5000 events. Supabase is the persistent store.
+    updateJsonFile(AUDIT_PATH(), [], (events: AuditEvent[]) => [...events, event].slice(-5000));
+  } catch { /* read-only fs (Vercel) or damaged file — never block the action */ }
 }

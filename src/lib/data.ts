@@ -38,8 +38,9 @@ import {
 } from "./server-local";
 import { generateQuizCode } from "./utils";
 import { normalizeShareCode, shareCodeCandidates } from "./share-code";
-import { readFileSync, writeFileSync, existsSync } from "fs";
+import { readFileSync, existsSync } from "fs";
 import { join } from "path";
+import { writeJsonFileSafe, updateJsonFile } from "./safe-json-file";
 
 // Server-side file persistence for local data
 function getServerQuizzesPath() {
@@ -64,7 +65,7 @@ export function readServerQuizzes(): Quiz[] {
 
 export function writeServerQuizzes(quizzes: Quiz[]) {
   try {
-    writeFileSync(getServerQuizzesPath(), JSON.stringify(quizzes, null, 2));
+    writeJsonFileSafe(getServerQuizzesPath(), quizzes);
   } catch { /* read-only fs (Vercel) — Supabase is the persistent store */ }
 }
 
@@ -78,7 +79,7 @@ export function readServerQuestions(): Question[] {
 
 export function writeServerQuestions(questions: Question[]) {
   try {
-    writeFileSync(getServerQuestionsPath(), JSON.stringify(questions, null, 2));
+    writeJsonFileSafe(getServerQuestionsPath(), questions);
   } catch { /* read-only fs (Vercel) */ }
 }
 
@@ -92,8 +93,15 @@ export function readServerAttempts(): QuizAttempt[] {
 
 export function writeServerAttempts(attempts: QuizAttempt[]) {
   try {
-    writeFileSync(getServerAttemptsPath(), JSON.stringify(attempts, null, 2));
+    writeJsonFileSafe(getServerAttemptsPath(), attempts);
   } catch { /* read-only fs (Vercel) */ }
+}
+
+/** Locked read-modify-write of the attempts file, so two saves at once do not drop each other's changes. */
+export function updateServerAttempts(mutate: (attempts: QuizAttempt[]) => QuizAttempt[]): void {
+  try {
+    updateJsonFile(getServerAttemptsPath(), [], mutate);
+  } catch { /* read-only fs (Vercel) or damaged file */ }
 }
 
 // ─── Helpers ───────────────────────────────────────────
@@ -902,7 +910,7 @@ export async function updateProgram(
           if (input.department !== undefined) programs[idx].department = input.department;
           if (input.description !== undefined) programs[idx].description = input.description;
           programs[idx].updated_at = new Date().toISOString();
-          try { writeFileSync(path, JSON.stringify(programs, null, 2)); } catch { /* read-only fs */ }
+          try { writeJsonFileSafe(path, programs); } catch { /* read-only fs */ }
           return programs[idx];
         }
       }
@@ -1073,7 +1081,7 @@ export async function updateCourse(
           if (input.program_id !== undefined) courses[idx].program_id = input.program_id;
           if (input.year !== undefined) courses[idx].year = input.year;
           courses[idx].updated_at = new Date().toISOString();
-          try { writeFileSync(path, JSON.stringify(courses, null, 2)); } catch { /* read-only fs */ }
+          try { writeJsonFileSafe(path, courses); } catch { /* read-only fs */ }
           return courses[idx];
         }
       }

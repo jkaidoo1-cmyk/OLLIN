@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { readFileSync, writeFileSync, existsSync } from "fs";
+import { readFileSync, existsSync } from "fs";
 import { join } from "path";
+import { writeJsonFileSafe } from "@/lib/safe-json-file";
 import { recordAdminAction } from "@/lib/audit";
 import { getSessionAdmin } from "@/lib/session";
 import { isEphemeralHost } from "@/lib/server-host";
@@ -27,7 +28,7 @@ function readLocalPrograms(): Program[] {
 function writeLocalPrograms(programs: Program[]) {
   // Read-only fs (Vercel): degrade gracefully; persistence comes from
   // Supabase once configured there.
-  try { writeFileSync(getProgramsPath(), JSON.stringify(programs, null, 2)); } catch { /* read-only fs */ }
+  try { writeJsonFileSafe(getProgramsPath(), programs); } catch { /* read-only fs */ }
 }
 
 // GET — list all programs

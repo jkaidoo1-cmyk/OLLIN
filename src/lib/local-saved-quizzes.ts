@@ -4,8 +4,9 @@
  * can see quizzes the admin has saved to their courses.
  */
 
-import { readFileSync, writeFileSync, existsSync } from "fs";
+import { readFileSync, existsSync } from "fs";
 import { join } from "path";
+import { writeJsonFileSafe } from "./safe-json-file";
 
 export interface SavedQuizLink {
   quiz_id: string;
@@ -29,6 +30,6 @@ export function readSavedQuizzes(): SavedQuizLink[] {
 
 export function writeSavedQuizzes(links: SavedQuizLink[]) {
   try {
-    writeFileSync(getSavedPath(), JSON.stringify(links, null, 2));
+    writeJsonFileSafe(getSavedPath(), links);
   } catch { /* read-only fs (Vercel) */ }
 }

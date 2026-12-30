@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { existsSync, readFileSync, writeFileSync } from "fs";
+import { existsSync, readFileSync } from "fs";
+import { writeJsonFileSafe } from "@/lib/safe-json-file";
 import { join } from "path";
 import {
   readLocalUsers,
@@ -466,20 +467,14 @@ export async function DELETE(request: NextRequest) {
       const notifsPath = join(process.cwd(), ".ollin-notifications.json");
       if (existsSync(notifsPath)) {
         const notifs = JSON.parse(readFileSync(notifsPath, "utf-8")) as { user_id?: string }[];
-        writeFileSync(
-          notifsPath,
-          JSON.stringify(notifs.filter((n) => n.user_id !== userId), null, 2)
-        );
+        writeJsonFileSafe(notifsPath, notifs.filter((n) => n.user_id !== userId));
       }
     } catch { /* non-fatal */ }
     try {
       const savedPath = join(process.cwd(), ".ollin-saved-quizzes.json");
       if (existsSync(savedPath)) {
         const saved = JSON.parse(readFileSync(savedPath, "utf-8")) as { user_id?: string }[];
-        writeFileSync(
-          savedPath,
-          JSON.stringify(saved.filter((s) => s.user_id !== userId), null, 2)
-        );
+        writeJsonFileSafe(savedPath, saved.filter((s) => s.user_id !== userId));
       }
     } catch { /* non-fatal */ }
 

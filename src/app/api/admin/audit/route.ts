@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionAdmin } from "@/lib/session";
-import { readFileSync, writeFileSync, existsSync } from "fs";
+import { readFileSync, existsSync } from "fs";
 import { join } from "path";
+import { updateJsonFile } from "@/lib/safe-json-file";
 import { recordAdminAction } from "@/lib/audit";
 
 /**
@@ -39,9 +40,9 @@ export async function DELETE(request: NextRequest) {
       if (!existsSync(AUDIT_PATH())) {
         return NextResponse.json({ deleted: 0, events: [] });
       }
-      const events: Array<{ id: string }> = JSON.parse(readFileSync(AUDIT_PATH(), "utf-8"));
-      const kept = clearAll ? [] : events.filter((e) => e.id !== id);
-      writeFileSync(AUDIT_PATH(), JSON.stringify(kept, null, 2));
+      updateJsonFile(AUDIT_PATH(), [], (events: Array<{ id: string }>) =>
+        clearAll ? [] : events.filter((e) => e.id !== id)
+      );
     }
 
     // Record the clear itself (except when it would be the only survivor of

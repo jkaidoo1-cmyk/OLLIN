@@ -3,8 +3,9 @@ import { getAllKeys } from "@/lib/ai/key-rotation";
 import { getSessionAdmin } from "@/lib/session";
 import { recordAdminAction } from "@/lib/audit";
 import { serverError, userError } from "@/lib/api-errors";
-import { readFileSync, writeFileSync, existsSync } from "fs";
+import { readFileSync, existsSync } from "fs";
 import { join } from "path";
+import { writeJsonFileSafe } from "@/lib/safe-json-file";
 import { createAdminClient } from "@/lib/supabase/server";
 import { startMarks, timed, timingHeaders } from "@/lib/timing";
 
@@ -251,7 +252,7 @@ export async function POST(request: NextRequest) {
       config.api_keys.push(newKey);
       config.updated_at = new Date().toISOString();
       try {
-        writeFileSync(CONFIG_PATH, JSON.stringify(config, null, 2));
+        writeJsonFileSafe(CONFIG_PATH, config);
       } catch {
         return keyListNotSaved();
       }
@@ -264,7 +265,7 @@ export async function POST(request: NextRequest) {
       config.api_keys = config.api_keys.filter((k) => k.id !== body.id);
       config.updated_at = new Date().toISOString();
       try {
-        writeFileSync(CONFIG_PATH, JSON.stringify(config, null, 2));
+        writeJsonFileSafe(CONFIG_PATH, config);
       } catch {
         return keyListNotSaved();
       }
@@ -281,7 +282,7 @@ export async function POST(request: NextRequest) {
       }
       config.updated_at = new Date().toISOString();
       try {
-        writeFileSync(CONFIG_PATH, JSON.stringify(config, null, 2));
+        writeJsonFileSafe(CONFIG_PATH, config);
       } catch {
         return keyListNotSaved();
       }
@@ -297,7 +298,7 @@ export async function POST(request: NextRequest) {
       }
       config.updated_at = new Date().toISOString();
       try {
-        writeFileSync(CONFIG_PATH, JSON.stringify(config, null, 2));
+        writeJsonFileSafe(CONFIG_PATH, config);
       } catch {
         return keyListNotSaved();
       }
@@ -313,7 +314,7 @@ export async function POST(request: NextRequest) {
         key.total_output_tokens = (key.total_output_tokens || 0) + (body.output_tokens || 0);
         key.last_used_at = new Date().toISOString();
         config.updated_at = new Date().toISOString();
-        try { writeFileSync(CONFIG_PATH, JSON.stringify(config, null, 2)); } catch { /* read-only fs */ }
+        try { writeJsonFileSafe(CONFIG_PATH, config); } catch { /* read-only fs */ }
       }
       return NextResponse.json({ success: true });
     }

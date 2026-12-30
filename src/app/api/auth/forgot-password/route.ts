@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { existsSync, readFileSync, writeFileSync } from "fs";
+import { existsSync, readFileSync } from "fs";
+import { writeJsonFileSafe } from "@/lib/safe-json-file";
 import { join } from "path";
 import { checkThrottle } from "@/lib/rate-limit";
 import { createAdminClient } from "@/lib/supabase/server";
@@ -101,7 +102,7 @@ export async function POST(request: NextRequest) {
       });
     }
     try {
-      writeFileSync(notifsPath, JSON.stringify(notifs, null, 2));
+      writeJsonFileSafe(notifsPath, notifs);
     } catch { /* read-only fs */ }
 
     return NextResponse.json(okResponse);

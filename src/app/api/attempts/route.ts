@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { readServerAttempts, writeServerAttempts } from "@/lib/data";
+import { readServerAttempts, updateServerAttempts } from "@/lib/data";
 import { getSessionUser, type SessionUser } from "@/lib/session";
 import { checkThrottle } from "@/lib/rate-limit";
 import { serverError, userError } from "@/lib/api-errors";
@@ -63,15 +63,30 @@ function clampDate(v: unknown): string | null {
 }
 
 /**
- * Persist attempts and VERIFY the write landed. On a read-only filesystem
- * (Vercel without Supabase) writeFileSync fails silently — reporting success
- * would lose the student's score while telling them it was saved.
- * Returns false when the record did not stick.
+ * Upsert one attempt under the file lock, so two saves at the same time do
+ * not drop each other's changes. The save throws on a read-only filesystem
+ * (Vercel without Supabase); returns false then so the caller can tell the
+ * student that nothing was stored.
+ * With `retireInProgress`, a timed-out marker also replaces a leftover
+ * in_progress row for the same participant + quiz.
  */
-function persistAttempts(list: ReturnType<typeof readServerAttempts>, id: string): boolean {
-  writeServerAttempts(list);
+function persistAttempt(
+  attempt: ReturnType<typeof readServerAttempts>[number],
+  retireInProgress = false
+): boolean {
   try {
-    return readServerAttempts().some((a) => a.id === id);
+    updateServerAttempts((list) => {
+      let idx = list.findIndex((a) => a.id === attempt.id);
+      if (idx < 0 && retireInProgress && attempt.status === "timed_out" && attempt.participant_email) {
+        idx = list.findIndex(
+          (a) => a.quiz_id === attempt.quiz_id && a.participant_email === attempt.participant_email && a.status === "in_progress"
+        );
+      }
+      if (idx >= 0) list[idx] = attempt;
+      else list.push(attempt);
+      return list;
+    });
+    return true;
   } catch {
     return false;
   }
@@ -330,7 +345,7 @@ export async function POST(request: NextRequest) {
         if (participantEmail && !resumable.participant_email) {
           resumable.participant_email = participantEmail;
         }
-        if (!persistAttempts(attemptsNow, resumable.id)) {
+        if (!persistAttempt(resumable)) {
           return NextResponse.json(
             {
               error:
@@ -506,20 +521,11 @@ export async function POST(request: NextRequest) {
       created_at: new Date().toISOString(),
     };
 
-    const attemptsList = readServerAttempts();
     // Replace an existing row with the same id (in_progress → completed on
     // resubmit) so My attempts doesn't show a 0% twin next to the real one.
     // For timed-out markers (which mint a fresh client id) also retire any
     // leftover in_progress row for the same participant + quiz.
-    let idx = attemptsList.findIndex((a) => a.id === attempt.id);
-    if (idx < 0 && attemptStatus === "timed_out" && attempt.participant_email) {
-      idx = attemptsList.findIndex(
-        (a) => a.quiz_id === attempt.quiz_id && a.participant_email === attempt.participant_email && a.status === "in_progress"
-      );
-    }
-    if (idx >= 0) attemptsList[idx] = attempt;
-    else attemptsList.push(attempt);
-    if (!persistAttempts(attemptsList, attempt.id)) {
+    if (!persistAttempt(attempt, true)) {
       return NextResponse.json(
         {
           error:

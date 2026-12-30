@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { readFileSync, writeFileSync, existsSync } from "fs";
+import { readFileSync, existsSync } from "fs";
 import { join } from "path";
+import { writeJsonFileSafe } from "@/lib/safe-json-file";
 import { getSessionUser } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/server";
 
@@ -51,7 +52,7 @@ export function readNotifsFile(): StoredNotification[] {
 
 export function writeNotifsFile(notifs: StoredNotification[]) {
   try {
-    writeFileSync(NOTIFS_PATH(), JSON.stringify(notifs, null, 2));
+    writeJsonFileSafe(NOTIFS_PATH(), notifs);
   } catch { /* read-only fs (Vercel) — Supabase is the persistent store */ }
 }
 
