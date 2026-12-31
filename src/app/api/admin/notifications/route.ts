@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionAdmin } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/server";
-import { readNotifsFile, writeNotifsFile } from "@/app/api/notifications/route";
+import { readNotifsFile, updateNotifsFile } from "@/app/api/notifications/route";
 import { readLocalUsers } from "@/lib/local-users-store";
 import { recordAdminAction } from "@/lib/audit";
 
@@ -169,20 +169,21 @@ export async function POST(request: NextRequest) {
     }
 
     if (fileRecipients.length > 0) {
-      const notifs = readNotifsFile();
-      for (const user_id of fileRecipients) {
-        notifs.unshift({
-          id: `notif-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-          user_id,
-          title,
-          message,
-          type,
-          read: false,
-          created_at: now,
-        });
-        sent += 1;
-      }
-      writeNotifsFile(notifs);
+      updateNotifsFile((notifs) => {
+        for (const user_id of fileRecipients) {
+          notifs.unshift({
+            id: `notif-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+            user_id,
+            title,
+            message,
+            type,
+            read: false,
+            created_at: now,
+          });
+          sent += 1;
+        }
+        return notifs;
+      });
     }
 
     await recordAdminAction(

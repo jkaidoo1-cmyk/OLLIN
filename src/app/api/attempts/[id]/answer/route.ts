@@ -117,21 +117,21 @@ export async function POST(
     const marks = isCorrect ? (q?.marks ?? 1) : 0;
 
     // File mode keeps the autosave on the attempt row itself; the row-level
-    // answer store below is the Supabase-backed path.
-    if (attempt.answers && typeof attempt.answers === "object" && !Array.isArray(attempt.answers)) {
-      // Locked update: re-read the row now, so an answer saved at the same
-      // time (another tab or question) is not overwritten.
-      updateServerAttempts((list) =>
-        list.map((a) => {
-          if (a.id !== id) return a;
-          const row = a as unknown as AttemptRow;
-          if (row.answers && typeof row.answers === "object" && !Array.isArray(row.answers)) {
-            row.answers[questionId] = selected;
-          }
-          return a;
-        })
-      );
-    }
+    // answer store below is the Supabase-backed path. Locked update: re-read
+    // the row now, so an answer saved at the same time (another tab or
+    // question) is not overwritten. A new row has no answers map yet, so
+    // create it — otherwise the autosave was dropped for new attempts.
+    updateServerAttempts((list) =>
+      list.map((a) => {
+        if (a.id !== id) return a;
+        const row = a as unknown as AttemptRow;
+        if (!row.answers || typeof row.answers !== "object" || Array.isArray(row.answers)) {
+          row.answers = {};
+        }
+        row.answers[questionId] = selected;
+        return a;
+      })
+    );
 
     try {
       await saveAnswer(id, questionId, selected, isCorrect, marks, local);

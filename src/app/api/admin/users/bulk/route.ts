@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { randomBytes } from "crypto";
-import { readLocalUsers, writeLocalUsers, hashPassword } from "@/lib/local-users-store";
+import { updateLocalUsers, hashPassword } from "@/lib/local-users-store";
 import { getSessionAdmin } from "@/lib/session";
 import { recordAdminAction } from "@/lib/audit";
 
@@ -126,9 +126,10 @@ export async function POST(request: NextRequest) {
     } catch { /* ignore */ }
 
     const result: BulkResult = { created: [], skipped: [] };
-    const users = readLocalUsers();
+    // Locked update: add all new accounts in one step, so accounts created at
+    // the same time (a signup, another import) are kept.
+    const saved = updateLocalUsers((users) => {
     const takenEmails = new Set(users.map((u) => String(u.email).toLowerCase()));
-    let mutated = false;
 
     for (const row of rows) {
       const [email, fullName, roleRaw, programRaw, yearRaw, passwordRaw] = row;
@@ -162,7 +163,6 @@ export async function POST(request: NextRequest) {
       };
       users.push(newUser);
       takenEmails.add(cleanEmail);
-      mutated = true;
       result.created.push({
         email: cleanEmail,
         full_name: newUser.full_name,
@@ -170,9 +170,10 @@ export async function POST(request: NextRequest) {
         temp_password: password,
       });
     }
+      return users;
+    });
 
-    if (mutated) {
-      const saved = writeLocalUsers(users);
+    if (result.created.length > 0) {
       if (!saved) {
         return NextResponse.json(
           {

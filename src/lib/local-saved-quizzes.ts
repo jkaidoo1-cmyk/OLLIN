@@ -6,7 +6,7 @@
 
 import { readFileSync, existsSync } from "fs";
 import { join } from "path";
-import { writeJsonFileSafe } from "./safe-json-file";
+import { writeJsonFileSafe, updateJsonFile } from "./safe-json-file";
 
 export interface SavedQuizLink {
   quiz_id: string;
@@ -32,4 +32,13 @@ export function writeSavedQuizzes(links: SavedQuizLink[]) {
   try {
     writeJsonFileSafe(getSavedPath(), links);
   } catch { /* read-only fs (Vercel) */ }
+}
+
+/** Locked read-modify-write of the saved-quiz links file. */
+export function updateSavedQuizzes(
+  mutate: (links: SavedQuizLink[]) => SavedQuizLink[]
+): void {
+  try {
+    updateJsonFile(getSavedPath(), [], mutate);
+  } catch { /* read-only fs (Vercel) or damaged file */ }
 }

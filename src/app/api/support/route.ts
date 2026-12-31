@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { existsSync, readFileSync } from "fs";
-import { writeJsonFileSafe } from "@/lib/safe-json-file";
 import { join } from "path";
+import { updateNotifsFile } from "@/app/api/notifications/route";
 import { checkThrottle } from "@/lib/rate-limit";
 import { getSessionUser } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/server";
@@ -136,35 +136,27 @@ export async function POST(request: NextRequest) {
     // No Supabase delivery (unconfigured or failed): every admin reads the file.
     if (!supabaseDelivered) fileAdminIds = adminIds;
 
-    // File mode fallback
-    const notifsPath = join(process.cwd(), ".ollin-notifications.json");
-    let notifs: Array<Record<string, unknown>> = [];
-    try {
-      if (existsSync(notifsPath)) {
-        notifs = JSON.parse(readFileSync(notifsPath, "utf-8"));
-      }
-    } catch { notifs = []; }
-
+    // File mode fallback (locked update, so two messages sent at once are both kept)
     const now = new Date().toISOString();
     // Sender identity — lets the admin's reply be routed back in-app.
     const senderMeta: Record<string, string | null> = session
       ? { sender_id: session.id, sender_email: session.email, sender_name: name }
       : { sender_id: null, sender_email: contact && contact.includes("@") ? contact : null, sender_name: name };
-    for (const user_id of fileAdminIds) {
-      notifs.unshift({
-        id: `notif-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        user_id,
-        title,
-        message: full,
-        type: "system",
-        read: false,
-        created_at: now,
-        ...senderMeta,
-      });
-    }
-    try {
-      writeJsonFileSafe(notifsPath, notifs);
-    } catch { /* read-only fs — Supabase is the persistent store */ }
+    updateNotifsFile((notifs) => {
+      for (const user_id of fileAdminIds) {
+        notifs.unshift({
+          id: `notif-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          user_id,
+          title,
+          message: full,
+          type: "system",
+          read: false,
+          created_at: now,
+          ...senderMeta,
+        });
+      }
+      return notifs;
+    });
 
     return NextResponse.json({ ok: true });
   } catch {

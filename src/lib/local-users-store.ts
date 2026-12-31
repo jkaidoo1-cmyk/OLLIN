@@ -11,7 +11,7 @@
 
 import { readFileSync, existsSync } from "fs";
 import { join } from "path";
-import { writeJsonFileSafe } from "./safe-json-file";
+import { writeJsonFileSafe, updateJsonFile } from "./safe-json-file";
 import { scryptSync, randomBytes, timingSafeEqual } from "crypto";
 import { DEFAULT_LOCAL_USERS, ADMIN_PASSWORD, DEMO_EMAIL } from "./local-constants";
 
@@ -144,6 +144,22 @@ export function writeLocalUsers(users: StoredLocalUser[]): boolean {
     return true;
   } catch {
     return false; // read-only fs — persistent storage comes from Supabase
+  }
+}
+
+/**
+ * Locked read-modify-write of the users file. Returns false when the file
+ * cannot be saved (read-only fs or damaged file), so callers can report that
+ * nothing was saved instead of claiming success.
+ */
+export function updateLocalUsers(
+  mutate: (users: StoredLocalUser[]) => StoredLocalUser[]
+): boolean {
+  try {
+    updateJsonFile(getUsersPath(), [], mutate);
+    return true;
+  } catch {
+    return false;
   }
 }
 

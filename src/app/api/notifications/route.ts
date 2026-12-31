@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { readFileSync, existsSync } from "fs";
 import { join } from "path";
-import { writeJsonFileSafe } from "@/lib/safe-json-file";
+import { writeJsonFileSafe, updateJsonFile } from "@/lib/safe-json-file";
 import { getSessionUser } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/server";
 
@@ -54,6 +54,18 @@ export function writeNotifsFile(notifs: StoredNotification[]) {
   try {
     writeJsonFileSafe(NOTIFS_PATH(), notifs);
   } catch { /* read-only fs (Vercel) — Supabase is the persistent store */ }
+}
+
+/** Locked read-modify-write of the notifications file, so two saves at once do not drop each other's changes. */
+export function updateNotifsFile(
+  mutate: (notifs: StoredNotification[]) => StoredNotification[]
+): boolean {
+  try {
+    updateJsonFile(NOTIFS_PATH(), [], mutate);
+    return true;
+  } catch {
+    return false; // read-only fs or damaged file
+  }
 }
 
 async function notifySupabase(
@@ -148,19 +160,20 @@ export async function POST(request: NextRequest) {
     if (ok && fileIds.length === 0) return NextResponse.json({ message: "Notification sent" });
 
     // File mode (also receives the string-id recipients of a mixed fan-out)
-    const notifs = readNotifsFile();
-    for (const user_id of ok ? fileIds : userIds) {
-      notifs.unshift({
-        id: `notif-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        user_id,
-        title,
-        message,
-        type,
-        read: false,
-        created_at: new Date().toISOString(),
-      });
-    }
-    writeNotifsFile(notifs);
+    updateNotifsFile((notifs) => {
+      for (const user_id of ok ? fileIds : userIds) {
+        notifs.unshift({
+          id: `notif-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          user_id,
+          title,
+          message,
+          type,
+          read: false,
+          created_at: new Date().toISOString(),
+        });
+      }
+      return notifs;
+    });
     return NextResponse.json({ message: "Notification sent" });
   } catch (error) {
     return NextResponse.json(
@@ -189,11 +202,12 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json({ message: "Marked read" });
     }
 
-    const notifs = readNotifsFile();
-    for (const n of notifs) {
-      if (n.user_id === session.id && (!id || n.id === id)) n.read = true;
-    }
-    writeNotifsFile(notifs);
+    updateNotifsFile((notifs) => {
+      for (const n of notifs) {
+        if (n.user_id === session.id && (!id || n.id === id)) n.read = true;
+      }
+      return notifs;
+    });
     return NextResponse.json({ message: "Marked read" });
   } catch (error) {
     return NextResponse.json(
@@ -228,13 +242,13 @@ export async function DELETE(request: NextRequest) {
       return NextResponse.json({ message: "Deleted" });
     }
 
-    let notifs = readNotifsFile();
-    notifs = notifs.filter((n) => {
-      if (n.user_id !== session.id) return true;
-      if (all) return false;
-      return n.id !== id;
-    });
-    writeNotifsFile(notifs);
+    updateNotifsFile((notifs) =>
+      notifs.filter((n) => {
+        if (n.user_id !== session.id) return true;
+        if (all) return false;
+        return n.id !== id;
+      })
+    );
     return NextResponse.json({ message: "Deleted" });
   } catch (error) {
     return NextResponse.json(

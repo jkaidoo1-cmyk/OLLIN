@@ -11,7 +11,7 @@
 
 import { readFileSync, existsSync } from "fs";
 import { join } from "path";
-import { writeJsonFileSafe, updateJsonFile } from "@/lib/safe-json-file";
+import { updateJsonFile } from "@/lib/safe-json-file";
 
 export interface ApiKeyEntry {
   id: string;
@@ -278,24 +278,28 @@ export async function recordKeyUsage(
     }
   } catch { /* fall through to file */ }
 
-  // File mode
+  // File mode — locked update, so two AI calls (or an admin key add) at the
+  // same time do not overwrite each other.
   try {
     const configPath = join(process.cwd(), ".ollin-config.json");
     if (!existsSync(configPath)) return;
-    const config = JSON.parse(readFileSync(configPath, "utf-8"));
-    const key = config.api_keys?.find((k: { id: string }) => k.id === keyId);
-    if (!key) return;
     const { estimateCostUsd } = await import("./pricing");
-    const cost = costUsd ?? estimateCostUsd(inputTokens, outputTokens, String(key.provider || "gemini"));
-    key.total_requests = (key.total_requests || 0) + 1;
-    key.total_input_tokens = (key.total_input_tokens || 0) + inputTokens;
-    key.total_output_tokens = (key.total_output_tokens || 0) + outputTokens;
-    key.estimated_cost_usd = (key.estimated_cost_usd || 0) + cost;
-    key.last_used_at = new Date().toISOString();
-    config.updated_at = new Date().toISOString();
-    try {
-      writeJsonFileSafe(configPath, config);
-    } catch { /* read-only fs */ }
+    updateJsonFile<{ api_keys?: Array<Record<string, unknown>>; updated_at?: string }>(
+      configPath,
+      {},
+      (config) => {
+        const key = config.api_keys?.find((k) => k.id === keyId);
+        if (!key) return config;
+        const cost = costUsd ?? estimateCostUsd(inputTokens, outputTokens, String(key.provider || "gemini"));
+        key.total_requests = (Number(key.total_requests) || 0) + 1;
+        key.total_input_tokens = (Number(key.total_input_tokens) || 0) + inputTokens;
+        key.total_output_tokens = (Number(key.total_output_tokens) || 0) + outputTokens;
+        key.estimated_cost_usd = (Number(key.estimated_cost_usd) || 0) + cost;
+        key.last_used_at = new Date().toISOString();
+        config.updated_at = new Date().toISOString();
+        return config;
+      }
+    );
   } catch { /* non-critical */ }
 }
 
@@ -321,15 +325,18 @@ export async function recordKeyError(keyId: string, errorMessage: string): Promi
   try {
     const configPath = join(process.cwd(), ".ollin-config.json");
     if (!existsSync(configPath)) return;
-    const config = JSON.parse(readFileSync(configPath, "utf-8"));
-    const key = config.api_keys?.find((k: { id: string }) => k.id === keyId);
-    if (!key) return;
-    key.last_error = errorMessage;
-    key.last_error_at = new Date().toISOString();
-    config.updated_at = new Date().toISOString();
-    try {
-      writeJsonFileSafe(configPath, config);
-    } catch { /* read-only fs */ }
+    updateJsonFile<{ api_keys?: Array<Record<string, unknown>>; updated_at?: string }>(
+      configPath,
+      {},
+      (config) => {
+        const key = config.api_keys?.find((k) => k.id === keyId);
+        if (!key) return config;
+        key.last_error = errorMessage;
+        key.last_error_at = new Date().toISOString();
+        config.updated_at = new Date().toISOString();
+        return config;
+      }
+    );
   } catch { /* non-critical */ }
 }
 
@@ -354,17 +361,18 @@ export async function clearKeyError(keyId: string): Promise<void> {
   try {
     const configPath = join(process.cwd(), ".ollin-config.json");
     if (!existsSync(configPath)) return;
-    const config = JSON.parse(readFileSync(configPath, "utf-8"));
-    const key = config.api_keys?.find((k: { id: string }) => k.id === keyId);
-    if (!key) return;
-    if (key.last_error) {
-      key.last_error = undefined;
-      key.last_error_at = undefined;
-      config.updated_at = new Date().toISOString();
-      try {
-        writeJsonFileSafe(configPath, config);
-      } catch { /* read-only fs */ }
-    }
+    updateJsonFile<{ api_keys?: Array<Record<string, unknown>>; updated_at?: string }>(
+      configPath,
+      {},
+      (config) => {
+        const key = config.api_keys?.find((k) => k.id === keyId);
+        if (!key || !key.last_error) return config;
+        key.last_error = undefined;
+        key.last_error_at = undefined;
+        config.updated_at = new Date().toISOString();
+        return config;
+      }
+    );
   } catch { /* non-critical */ }
 }
 

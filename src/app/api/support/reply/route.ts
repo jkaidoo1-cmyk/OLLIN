@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionAdmin } from "@/lib/session";
-import { readNotifsFile, writeNotifsFile } from "@/app/api/notifications/route";
+import { readNotifsFile, updateNotifsFile } from "@/app/api/notifications/route";
 import { isEphemeralHost } from "@/lib/server-host";
 
 /**
@@ -159,19 +159,20 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const notifs2 = readNotifsFile();
-    notifs2.unshift({
-      id: `notif-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      user_id: recipientId,
-      title: `Re: Support: ${subject}`,
-      message: `${reply}\n\n— ${admin.email} (OLLIN admin)`,
-      type: "system",
-      read: false,
-      created_at: new Date().toISOString(),
+    updateNotifsFile((notifs2) => {
+      notifs2.unshift({
+        id: `notif-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        user_id: recipientId,
+        title: `Re: Support: ${subject}`,
+        message: `${reply}\n\n— ${admin.email} (OLLIN admin)`,
+        type: "system",
+        read: false,
+        created_at: new Date().toISOString(),
+      });
+      const idx = notifs2.findIndex((n) => n.id === notificationId);
+      if (idx >= 0) notifs2[idx].read = true;
+      return notifs2;
     });
-    const idx = notifs2.findIndex((n: { id: string }) => n.id === notificationId);
-    if (idx >= 0) notifs2[idx].read = true;
-    writeNotifsFile(notifs2);
 
     return NextResponse.json({ ok: true, delivered: "in_app", recipient: senderName });
   } catch (error) {

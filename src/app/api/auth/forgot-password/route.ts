@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { existsSync, readFileSync } from "fs";
-import { writeJsonFileSafe } from "@/lib/safe-json-file";
 import { join } from "path";
+import { updateNotifsFile } from "@/app/api/notifications/route";
 import { checkThrottle } from "@/lib/rate-limit";
 import { createAdminClient } from "@/lib/supabase/server";
 
@@ -81,29 +81,22 @@ export async function POST(request: NextRequest) {
       }
     } catch { /* fall through */ }
 
-    // File mode
-    const notifsPath = join(process.cwd(), ".ollin-notifications.json");
-    let notifs: Array<Record<string, unknown>> = [];
-    try {
-      if (existsSync(notifsPath)) {
-        notifs = JSON.parse(readFileSync(notifsPath, "utf-8"));
-      }
-    } catch { notifs = []; }
+    // File mode (locked update, so two requests sent at once are both kept)
     const now = new Date().toISOString();
-    for (const user_id of adminIds) {
-      notifs.unshift({
-        id: `notif-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        user_id,
-        title,
-        message,
-        type: "system",
-        read: false,
-        created_at: now,
-      });
-    }
-    try {
-      writeJsonFileSafe(notifsPath, notifs);
-    } catch { /* read-only fs */ }
+    updateNotifsFile((notifs) => {
+      for (const user_id of adminIds) {
+        notifs.unshift({
+          id: `notif-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          user_id,
+          title,
+          message,
+          type: "system",
+          read: false,
+          created_at: now,
+        });
+      }
+      return notifs;
+    });
 
     return NextResponse.json(okResponse);
   } catch {

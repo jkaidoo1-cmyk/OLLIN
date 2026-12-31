@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { existsSync, readFileSync } from "fs";
-import { writeJsonFileSafe } from "@/lib/safe-json-file";
+import { existsSync } from "fs";
+import { updateJsonFile } from "@/lib/safe-json-file";
 import { join } from "path";
 import {
   readLocalUsers,
-  writeLocalUsers,
+  updateLocalUsers,
   publicUser,
   type StoredLocalUser,
 } from "@/lib/local-users-store";
@@ -113,15 +113,8 @@ export async function POST(request: NextRequest) {
       if (!(await getSessionAdmin(request))) {
         return NextResponse.json({ error: "Admin access required" }, { status: 403 });
       }
-      const users = readLocalUsers();
-      if (isEmailTaken(users, email)) {
-        return NextResponse.json(
-          { error: "An account with this email already exists" },
-          { status: 409 }
-        );
-      }
       const newUser: StoredLocalUser = {
-        id: `user-${Date.now()}`,
+        id: `user-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         email: String(email).toLowerCase().trim(),
         full_name: full_name || String(email).split("@")[0],
         role: role || "student",
@@ -130,8 +123,21 @@ export async function POST(request: NextRequest) {
         current_year: role === "admin" ? undefined : 1,
         created_at: new Date().toISOString(),
       };
-      users.push(newUser);
-      const saved = writeLocalUsers(users);
+      let emailTaken = false;
+      const saved = updateLocalUsers((users) => {
+        if (isEmailTaken(users, email)) {
+          emailTaken = true;
+          return users;
+        }
+        users.push(newUser);
+        return users;
+      });
+      if (emailTaken) {
+        return NextResponse.json(
+          { error: "An account with this email already exists" },
+          { status: 409 }
+        );
+      }
       if (!saved) {
         return NextResponse.json(
           {
@@ -196,13 +202,6 @@ export async function POST(request: NextRequest) {
       if (!(await getSessionAdmin(request))) {
         return NextResponse.json({ error: "Admin access required" }, { status: 403 });
       }
-      const users = readLocalUsers();
-      if (isEmailTaken(users, email)) {
-        return NextResponse.json(
-          { error: "An account with this email already exists" },
-          { status: 409 }
-        );
-      }
       const localUser: StoredLocalUser = {
         id: `user-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         email: String(email).toLowerCase().trim(),
@@ -213,8 +212,21 @@ export async function POST(request: NextRequest) {
         current_year: role === "admin" ? undefined : 1,
         created_at: new Date().toISOString(),
       };
-      users.push(localUser);
-      const saved = writeLocalUsers(users);
+      let emailTaken = false;
+      const saved = updateLocalUsers((users) => {
+        if (isEmailTaken(users, email)) {
+          emailTaken = true;
+          return users;
+        }
+        users.push(localUser);
+        return users;
+      });
+      if (emailTaken) {
+        return NextResponse.json(
+          { error: "An account with this email already exists" },
+          { status: 409 }
+        );
+      }
       if (!saved) {
         return NextResponse.json(
           {
@@ -277,37 +289,46 @@ export async function PATCH(request: NextRequest) {
       if (!(await getSessionAdmin(request))) {
         return NextResponse.json({ error: "Admin access required" }, { status: 403 });
       }
-      const users = readLocalUsers();
-      const user = users.find((u) => u.id === userId);
+      let user: StoredLocalUser | undefined;
+      let emailTaken = false;
+      let roleBlocked = false;
+      updateLocalUsers((users) => {
+        user = users.find((u) => u.id === userId);
+        if (!user) return users;
+        if (body.email && isEmailTaken(users, body.email, userId)) {
+          emailTaken = true;
+          return users;
+        }
+        if (user.id === "admin-001" && body.role && body.role !== "admin") {
+          roleBlocked = true;
+          return users;
+        }
+        if (body.email) user.email = String(body.email).toLowerCase().trim();
+        if (body.full_name !== undefined) user.full_name = body.full_name;
+        if (body.role) user.role = body.role;
+        if (body.program_id !== undefined) user.program_id = body.program_id || null;
+        if (body.current_year !== undefined) user.current_year = body.current_year;
+        if (body.password) {
+          user.password_hash = hashPassword(String(body.password));
+          delete user.password;
+        }
+        return users;
+      });
       if (!user) {
         return NextResponse.json({ error: "User not found" }, { status: 404 });
       }
-
-      if (body.email && isEmailTaken(users, body.email, userId)) {
+      if (emailTaken) {
         return NextResponse.json(
           { error: "An account with this email already exists" },
           { status: 409 }
         );
       }
-
-      if (user.id === "admin-001" && body.role && body.role !== "admin") {
+      if (roleBlocked) {
         return NextResponse.json(
           { error: "The built-in admin account cannot change role" },
           { status: 400 }
         );
       }
-
-      if (body.email) user.email = String(body.email).toLowerCase().trim();
-      if (body.full_name !== undefined) user.full_name = body.full_name;
-      if (body.role) user.role = body.role;
-      if (body.program_id !== undefined) user.program_id = body.program_id || null;
-      if (body.current_year !== undefined) user.current_year = body.current_year;
-      if (body.password) {
-        user.password_hash = hashPassword(String(body.password));
-        delete user.password;
-      }
-
-      writeLocalUsers(users);
       const admin = await getSessionAdmin(request);
       await recordAdminAction(request, admin, "user.update", "user", userId, `Updated account ${user.email}`);
       if (body.password) await revokeAllForEmail(String(body.email || userId));
@@ -350,37 +371,46 @@ export async function PATCH(request: NextRequest) {
       if (!(await getSessionAdmin(request))) {
         return NextResponse.json({ error: "Admin access required" }, { status: 403 });
       }
-      const users = readLocalUsers();
-      const user = users.find((u) => u.id === userId);
+      let user: StoredLocalUser | undefined;
+      let emailTaken = false;
+      let roleBlocked = false;
+      updateLocalUsers((users) => {
+        user = users.find((u) => u.id === userId);
+        if (!user) return users;
+        if (body.email && isEmailTaken(users, body.email, userId)) {
+          emailTaken = true;
+          return users;
+        }
+        if (user.id === "admin-001" && body.role && body.role !== "admin") {
+          roleBlocked = true;
+          return users;
+        }
+        if (body.email) user.email = String(body.email).toLowerCase().trim();
+        if (body.full_name !== undefined) user.full_name = body.full_name;
+        if (body.role) user.role = body.role;
+        if (body.program_id !== undefined) user.program_id = body.program_id || null;
+        if (body.current_year !== undefined) user.current_year = body.current_year;
+        if (body.password) {
+          user.password_hash = hashPassword(String(body.password));
+          delete user.password;
+        }
+        return users;
+      });
       if (!user) {
         return NextResponse.json({ error: "User not found" }, { status: 404 });
       }
-
-      if (body.email && isEmailTaken(users, body.email, userId)) {
+      if (emailTaken) {
         return NextResponse.json(
           { error: "An account with this email already exists" },
           { status: 409 }
         );
       }
-
-      if (user.id === "admin-001" && body.role && body.role !== "admin") {
+      if (roleBlocked) {
         return NextResponse.json(
           { error: "The built-in admin account cannot change role" },
           { status: 400 }
         );
       }
-
-      if (body.email) user.email = String(body.email).toLowerCase().trim();
-      if (body.full_name !== undefined) user.full_name = body.full_name;
-      if (body.role) user.role = body.role;
-      if (body.program_id !== undefined) user.program_id = body.program_id || null;
-      if (body.current_year !== undefined) user.current_year = body.current_year;
-      if (body.password) {
-        user.password_hash = hashPassword(String(body.password));
-        delete user.password;
-      }
-
-      writeLocalUsers(users);
       const actingAdmin = await getSessionAdmin(request);
       await recordAdminAction(request, actingAdmin, "user.update", "user", userId, `Updated account ${body.email || userId}${body.password ? " (password reset)" : ""}`);
       if (body.password) await revokeAllForEmail(String(body.email || userId));
@@ -435,46 +465,57 @@ export async function DELETE(request: NextRequest) {
     if (!(await getSessionAdmin(request))) {
       return NextResponse.json({ error: "Admin access required" }, { status: 403 });
     }
-    const users = readLocalUsers();
-    const target = users.find((u) => u.id === userId);
+    let target: StoredLocalUser | undefined;
+    let targetIsAdmin = false;
+    const saved = updateLocalUsers((users) => {
+      target = users.find((u) => u.id === userId);
+      if (!target) return users;
+      if (target.role === "admin") {
+        targetIsAdmin = true;
+        return users;
+      }
+      return users.filter((u) => u.id !== userId);
+    });
     if (!target) {
       return NextResponse.json({ error: "User not found" }, { status: 404 });
     }
-    if (target.role === "admin") {
+    if (targetIsAdmin) {
       return NextResponse.json(
         { error: "Admin accounts cannot be deleted" },
         { status: 400 }
       );
     }
-    const filtered = users.filter((u) => u.id !== userId);
-    const saved = writeLocalUsers(filtered);
     if (!saved) {
       return NextResponse.json(
         { error: "Could not delete user — storage is not writable." },
         { status: 507 }
       );
     }
+    const targetEmail = target.email;
 
-    // Clean up orphaned data
+    // Clean up orphaned data (locked updates, so other saves are kept)
     try {
-      const { readServerAttempts, writeServerAttempts } = await import("@/lib/data");
-      const attempts = readServerAttempts().filter(
-        (a) => a.participant_id !== userId && a.participant_email !== target.email
+      const { updateServerAttempts } = await import("@/lib/data");
+      updateServerAttempts((attempts) =>
+        attempts.filter(
+          (a) => a.participant_id !== userId && a.participant_email !== targetEmail
+        )
       );
-      writeServerAttempts(attempts);
     } catch { /* non-fatal */ }
     try {
       const notifsPath = join(process.cwd(), ".ollin-notifications.json");
       if (existsSync(notifsPath)) {
-        const notifs = JSON.parse(readFileSync(notifsPath, "utf-8")) as { user_id?: string }[];
-        writeJsonFileSafe(notifsPath, notifs.filter((n) => n.user_id !== userId));
+        updateJsonFile<Array<{ user_id?: string }>>(notifsPath, [], (notifs) =>
+          notifs.filter((n) => n.user_id !== userId)
+        );
       }
     } catch { /* non-fatal */ }
     try {
       const savedPath = join(process.cwd(), ".ollin-saved-quizzes.json");
       if (existsSync(savedPath)) {
-        const saved = JSON.parse(readFileSync(savedPath, "utf-8")) as { user_id?: string }[];
-        writeJsonFileSafe(savedPath, saved.filter((s) => s.user_id !== userId));
+        updateJsonFile<Array<{ user_id?: string }>>(savedPath, [], (savedQuizzes) =>
+          savedQuizzes.filter((s) => s.user_id !== userId)
+        );
       }
     } catch { /* non-fatal */ }
 

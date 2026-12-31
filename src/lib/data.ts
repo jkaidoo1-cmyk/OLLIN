@@ -720,11 +720,12 @@ export async function submitAttempt(
     // Persist so the attempt counts toward leaderboards and analytics —
     // previously graded attempts were returned but never stored. Replace any
     // in_progress placeholder with the same id instead of appending a twin.
-    const all = readServerAttempts();
-    const idx = all.findIndex((a) => a.id === attemptId);
-    if (idx >= 0) all[idx] = attempt;
-    else all.push(attempt);
-    writeServerAttempts(all);
+    updateServerAttempts((all) => {
+      const idx = all.findIndex((a) => a.id === attemptId);
+      if (idx >= 0) all[idx] = attempt;
+      else all.push(attempt);
+      return all;
+    });
     return attempt;
   }
 

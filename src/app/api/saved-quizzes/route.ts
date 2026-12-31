@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "fs";
 import { join } from "path";
 import {
   readSavedQuizzes,
-  writeSavedQuizzes,
+  updateSavedQuizzes,
   type SavedQuizLink,
 } from "@/lib/local-saved-quizzes";
 import { getSessionAdmin, getSessionUser } from "@/lib/session";
@@ -182,13 +182,14 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: true, course_ids: courseIds });
     }
 
-    const links = readSavedQuizzes();
     const at = new Date().toISOString();
-    for (const id of courseIds) {
-      if (links.some((l) => l.quiz_id === quiz_id && l.course_id === id)) continue;
-      links.push({ quiz_id, course_id: id, saved_at: at });
-    }
-    writeSavedQuizzes(links);
+    updateSavedQuizzes((links) => {
+      for (const id of courseIds) {
+        if (links.some((l) => l.quiz_id === quiz_id && l.course_id === id)) continue;
+        links.push({ quiz_id, course_id: id, saved_at: at });
+      }
+      return links;
+    });
     await recordAdminAction(
       request,
       admin,
@@ -235,10 +236,9 @@ export async function DELETE(request: NextRequest) {
       return NextResponse.json({ success: true });
     }
 
-    const links = readSavedQuizzes().filter(
-      (l) => !(l.quiz_id === quiz_id && l.course_id === course_id)
+    updateSavedQuizzes((links) =>
+      links.filter((l) => !(l.quiz_id === quiz_id && l.course_id === course_id))
     );
-    writeSavedQuizzes(links);
     await recordAdminAction(request, admin, "quiz.unsave", "quiz", quiz_id, `Removed quiz from course ${course_id}`);
     return NextResponse.json({ success: true });
   } catch (error) {

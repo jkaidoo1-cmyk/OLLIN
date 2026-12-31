@@ -51,9 +51,17 @@ export async function POST(request: NextRequest) {
     } else if (authed && user?.password_hash) {
       usersChanged = !!user.password; // plaintext was upgraded during verify
     }
-    if (usersChanged) {
-      const { writeLocalUsers } = await import("@/lib/local-users-store");
-      writeLocalUsers(users);
+    if (usersChanged && user) {
+      // Locked update of the fresh file, so a signup saved at the same time is kept.
+      const { updateLocalUsers } = await import("@/lib/local-users-store");
+      updateLocalUsers((fresh) => {
+        const record = fresh.find((u) => u.id === user.id);
+        if (record && user.password_hash) {
+          record.password_hash = user.password_hash;
+          delete record.password;
+        }
+        return fresh;
+      });
     }
     if (user && authed) {
       recordSuccess(request, "login");

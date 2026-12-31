@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionAdmin } from "@/lib/session";
-import { readServerAttempts, writeServerAttempts } from "@/lib/data";
+import { readServerAttempts, updateServerAttempts } from "@/lib/data";
 import { isLocalRequest } from "@/lib/server-host";
 import type { QuizAttempt } from "@/lib/types";
 
@@ -153,18 +153,20 @@ export async function DELETE(request: NextRequest) {
       }
     }
 
-    const attempts = readServerAttempts();
-    const stale = findStale(attempts);
-    if (!stale.length) {
-      return NextResponse.json({ removed: 0, remaining_attempts: attempts.length });
-    }
-    const staleIds = new Set(stale.map((a) => a.id));
-    const kept = attempts.filter((a) => !staleIds.has(a.id));
-    writeServerAttempts(kept);
+    let removedIds: string[] = [];
+    let remaining = 0;
+    updateServerAttempts((attempts) => {
+      const stale = findStale(attempts);
+      remaining = attempts.length - stale.length;
+      if (!stale.length) return attempts;
+      const staleIds = new Set(stale.map((a) => a.id));
+      removedIds = [...staleIds];
+      return attempts.filter((a) => !staleIds.has(a.id));
+    });
     return NextResponse.json({
-      removed: stale.length,
-      remaining_attempts: kept.length,
-      removed_ids: [...staleIds],
+      removed: removedIds.length,
+      remaining_attempts: remaining,
+      removed_ids: removedIds,
     });
   } catch (error) {
     return NextResponse.json(

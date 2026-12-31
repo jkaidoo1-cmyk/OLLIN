@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getQuizQuestions, readServerAttempts, writeServerAttempts } from "@/lib/data";
+import { getQuizQuestions, readServerAttempts, updateServerAttempts } from "@/lib/data";
 import type { QuizAttempt } from "@/lib/types";
 import type { Question } from "@/lib/types";
 import type { TheoryGrade } from "@/lib/ai/theory-grader";
@@ -466,12 +466,14 @@ async function handleSubmit(
     // My attempts never showed the result.
     const attemptInDb = DB_UUID_RE.test(attemptId);
     if (local && !attemptInDb) {
-      // File-mode: persist the completed attempt
-      const attempts = readServerAttempts();
-      const idx = attempts.findIndex((a) => a.id === attemptId);
-      if (idx >= 0) attempts[idx] = attempt;
-      else attempts.push(attempt);
-      writeServerAttempts(attempts);
+      // File-mode: persist the completed attempt with a locked update, so a
+      // save that runs at the same time (autosave, another student) is kept.
+      updateServerAttempts((attempts) => {
+        const idx = attempts.findIndex((a) => a.id === attemptId);
+        if (idx >= 0) attempts[idx] = attempt;
+        else attempts.push(attempt);
+        return attempts;
+      });
     } else {
       // Supabase: use admin client to update + insert answers
       try {
@@ -563,11 +565,12 @@ async function handleSubmit(
           });
         }
         // Supabase failed or has no such row — persist to file as fallback
-        const attempts = readServerAttempts();
-        const idx = attempts.findIndex((a) => a.id === attemptId);
-        if (idx >= 0) attempts[idx] = attempt;
-        else attempts.push(attempt);
-        writeServerAttempts(attempts);
+        updateServerAttempts((attempts) => {
+          const idx = attempts.findIndex((a) => a.id === attemptId);
+          if (idx >= 0) attempts[idx] = attempt;
+          else attempts.push(attempt);
+          return attempts;
+        });
       }
     }
 

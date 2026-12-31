@@ -3,9 +3,8 @@ import { getAllKeys } from "@/lib/ai/key-rotation";
 import { getSessionAdmin } from "@/lib/session";
 import { recordAdminAction } from "@/lib/audit";
 import { serverError, userError } from "@/lib/api-errors";
-import { readFileSync, existsSync } from "fs";
 import { join } from "path";
-import { writeJsonFileSafe } from "@/lib/safe-json-file";
+import { updateJsonFile } from "@/lib/safe-json-file";
 import { createAdminClient } from "@/lib/supabase/server";
 import { startMarks, timed, timingHeaders } from "@/lib/timing";
 
@@ -226,79 +225,97 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Unknown action" }, { status: 400 });
     }
 
-    // ── File mode (no Supabase) ──
-    let config: ConfigFile = { api_keys: [], ai_provider: "auto", updated_at: new Date().toISOString() };
-    try {
-      if (existsSync(CONFIG_PATH)) {
-        config = JSON.parse(readFileSync(CONFIG_PATH, "utf-8")) as ConfigFile;
-      }
-    } catch { /* ignore */ }
-    if (!config.api_keys) config.api_keys = [];
+    // ── File mode (no Supabase) — locked read-modify-write, so an admin
+    // change and a usage update that run at the same time are both kept. ──
+    const defaultConfig = (): ConfigFile => ({
+      api_keys: [],
+      ai_provider: "auto",
+      updated_at: new Date().toISOString(),
+    });
 
     if (action === "add") {
-      const newKey = {
-        id: generateKeyId(),
-        key: body.key,
-        label: body.label || `Key ${config.api_keys.length + 1}`,
-        provider: body.provider || "groq",
-        enabled: true,
-        added_at: new Date().toISOString(),
-        last_used_at: null,
-        total_requests: 0,
-        total_input_tokens: 0,
-        total_output_tokens: 0,
-        estimated_cost_usd: 0,
-      };
-      config.api_keys.push(newKey);
-      config.updated_at = new Date().toISOString();
+      const holder: { key?: ApiKeyRow } = {};
       try {
-        writeJsonFileSafe(CONFIG_PATH, config);
+        updateJsonFile<ConfigFile>(CONFIG_PATH, defaultConfig(), (config) => {
+          if (!config.api_keys) config.api_keys = [];
+          const newKey: ApiKeyRow = {
+            id: generateKeyId(),
+            key: body.key,
+            label: body.label || `Key ${config.api_keys.length + 1}`,
+            provider: body.provider || "groq",
+            enabled: true,
+            added_at: new Date().toISOString(),
+            last_used_at: null,
+            total_requests: 0,
+            total_input_tokens: 0,
+            total_output_tokens: 0,
+            estimated_cost_usd: 0,
+          };
+          config.api_keys.push(newKey);
+          config.updated_at = new Date().toISOString();
+          holder.key = newKey;
+          return config;
+        });
       } catch {
         return keyListNotSaved();
       }
+      const newKey = holder.key as ApiKeyRow;
       await recordAdminAction(request, admin, "key.add", "api_key", newKey.id, `Added ${newKey.provider} key ${maskKey(String(body.key || ""))}`);
       return NextResponse.json({ success: true, id: newKey.id });
     }
 
     if (action === "remove") {
-      const removedKey = config.api_keys.find((k) => k.id === body.id);
-      config.api_keys = config.api_keys.filter((k) => k.id !== body.id);
-      config.updated_at = new Date().toISOString();
+      const holder: { key?: ApiKeyRow } = {};
       try {
-        writeJsonFileSafe(CONFIG_PATH, config);
+        updateJsonFile<ConfigFile>(CONFIG_PATH, defaultConfig(), (config) => {
+          if (!config.api_keys) config.api_keys = [];
+          holder.key = config.api_keys.find((k) => k.id === body.id);
+          config.api_keys = config.api_keys.filter((k) => k.id !== body.id);
+          config.updated_at = new Date().toISOString();
+          return config;
+        });
       } catch {
         return keyListNotSaved();
       }
+      const removedKey = holder.key;
       await recordAdminAction(request, admin, "key.remove", "api_key", body.id, `Removed ${removedKey?.provider || "key"}${removedKey?.label ? ` "${removedKey.label}"` : ""}`);
       return NextResponse.json({ success: true });
     }
 
     if (action === "toggle") {
-      const key = config.api_keys.find((k) => k.id === body.id);
-      if (key) {
-        // Coerce/absent-proof: an omitted "enabled" flips the current state
-        // instead of writing undefined (which disables the key).
-        key.enabled = body.enabled === undefined ? !key.enabled : !!body.enabled;
-      }
-      config.updated_at = new Date().toISOString();
+      const holder: { enabled?: boolean } = {};
       try {
-        writeJsonFileSafe(CONFIG_PATH, config);
+        updateJsonFile<ConfigFile>(CONFIG_PATH, defaultConfig(), (config) => {
+          if (!config.api_keys) config.api_keys = [];
+          const key = config.api_keys.find((k) => k.id === body.id);
+          if (key) {
+            // Coerce/absent-proof: an omitted "enabled" flips the current state
+            // instead of writing undefined (which disables the key).
+            key.enabled = body.enabled === undefined ? !key.enabled : !!body.enabled;
+            holder.enabled = !!key.enabled;
+          }
+          config.updated_at = new Date().toISOString();
+          return config;
+        });
       } catch {
         return keyListNotSaved();
       }
-      await recordAdminAction(request, admin, "key.toggle", "api_key", body.id, `${key?.enabled ? "Enabled" : "Disabled"} key`);
-      return NextResponse.json({ success: true, enabled: key?.enabled });
+      await recordAdminAction(request, admin, "key.toggle", "api_key", body.id, `${holder.enabled ? "Enabled" : "Disabled"} key`);
+      return NextResponse.json({ success: true, enabled: holder.enabled });
     }
 
     if (action === "clear_error") {
-      const key = config.api_keys.find((k) => k.id === body.id);
-      if (key) {
-        key.last_error = undefined;
-        key.last_error_at = undefined;
-      }
-      config.updated_at = new Date().toISOString();
       try {
-        writeJsonFileSafe(CONFIG_PATH, config);
+        updateJsonFile<ConfigFile>(CONFIG_PATH, defaultConfig(), (config) => {
+          if (!config.api_keys) config.api_keys = [];
+          const key = config.api_keys.find((k) => k.id === body.id);
+          if (key) {
+            key.last_error = undefined;
+            key.last_error_at = undefined;
+          }
+          config.updated_at = new Date().toISOString();
+          return config;
+        });
       } catch {
         return keyListNotSaved();
       }
@@ -307,15 +324,19 @@ export async function POST(request: NextRequest) {
     }
 
     if (action === "record_usage") {
-      const key = config.api_keys.find((k) => k.id === body.id);
-      if (key) {
-        key.total_requests = (key.total_requests || 0) + 1;
-        key.total_input_tokens = (key.total_input_tokens || 0) + (body.input_tokens || 0);
-        key.total_output_tokens = (key.total_output_tokens || 0) + (body.output_tokens || 0);
-        key.last_used_at = new Date().toISOString();
-        config.updated_at = new Date().toISOString();
-        try { writeJsonFileSafe(CONFIG_PATH, config); } catch { /* read-only fs */ }
-      }
+      try {
+        updateJsonFile<ConfigFile>(CONFIG_PATH, defaultConfig(), (config) => {
+          if (!config.api_keys) config.api_keys = [];
+          const key = config.api_keys.find((k) => k.id === body.id);
+          if (!key) return config;
+          key.total_requests = (key.total_requests || 0) + 1;
+          key.total_input_tokens = (key.total_input_tokens || 0) + (body.input_tokens || 0);
+          key.total_output_tokens = (key.total_output_tokens || 0) + (body.output_tokens || 0);
+          key.last_used_at = new Date().toISOString();
+          config.updated_at = new Date().toISOString();
+          return config;
+        });
+      } catch { /* read-only fs */ }
       return NextResponse.json({ success: true });
     }
 

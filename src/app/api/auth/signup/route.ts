@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
-  readLocalUsers,
-  writeLocalUsers,
+  updateLocalUsers,
   publicUser,
   hashPassword,
 } from "@/lib/local-users-store";
@@ -156,14 +155,6 @@ export async function POST(request: NextRequest) {
 
     // File-backed store: the same one admin-created accounts use, so signups
     // work on the local machine (and any deliberately file-backed host).
-    const users = readLocalUsers();
-    if (isEmailTaken(users, email)) {
-      return NextResponse.json(
-        { error: "An account with this email already exists." },
-        { status: 409 }
-      );
-    }
-
     const newUser = {
       id: `user-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       email,
@@ -174,9 +165,25 @@ export async function POST(request: NextRequest) {
       current_year: currentYear,
       created_at: new Date().toISOString(),
     };
-    users.push(newUser);
+    // Locked update: check the email and add the account in one step, so two
+    // signups that run at the same time cannot overwrite each other.
+    let emailTaken = false;
+    const saved = updateLocalUsers((users) => {
+      if (isEmailTaken(users, email)) {
+        emailTaken = true;
+        return users;
+      }
+      users.push(newUser);
+      return users;
+    });
+    if (emailTaken) {
+      return NextResponse.json(
+        { error: "An account with this email already exists." },
+        { status: 409 }
+      );
+    }
 
-    if (!writeLocalUsers(users)) {
+    if (!saved) {
       return NextResponse.json(
         {
           error:

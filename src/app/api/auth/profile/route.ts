@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionUser, invalidateSessionUserCache } from "@/lib/session";
-import { readLocalUsers, writeLocalUsers } from "@/lib/local-users-store";
+import { updateLocalUsers, type StoredLocalUser } from "@/lib/local-users-store";
 import { serverError } from "@/lib/api-errors";
 
 /**
@@ -73,17 +73,31 @@ export async function PATCH(request: NextRequest) {
 
     // Fall back to local file store
     const { verifyPassword, hashPassword } = await import("@/lib/local-users-store");
-    const users = readLocalUsers();
-    const me = users.find((u) => u.id === session.id);
+    let me: StoredLocalUser | undefined;
+    let badCurrent = false;
+    const saved = updateLocalUsers((users) => {
+      me = users.find((u) => u.id === session.id);
+      if (!me) return users;
+      if (!body.current_password || !verifyPassword(String(body.current_password), me)) {
+        badCurrent = true;
+        return users;
+      }
+      me.password_hash = hashPassword(newPassword);
+      delete me.password;
+      return users;
+    });
     if (!me) {
       return NextResponse.json({ error: "User not found" }, { status: 404 });
     }
-    if (!body.current_password || !verifyPassword(String(body.current_password), me)) {
+    if (badCurrent) {
       return NextResponse.json({ error: "Current password is incorrect" }, { status: 403 });
     }
-    me.password_hash = hashPassword(newPassword);
-    delete me.password;
-    writeLocalUsers(users);
+    if (!saved) {
+      return NextResponse.json(
+        { error: "Your password change wasn't saved. Please try again." },
+        { status: 507 }
+      );
+    }
     return NextResponse.json({ message: "Password updated" });
   }
 
@@ -163,15 +177,25 @@ export async function PATCH(request: NextRequest) {
     }
 
     // File mode — the session cookie is the authority here.
-    const users = readLocalUsers();
-    const user = users.find((u) => u.id === session.id);
-    if (!user) {
+    let found = false;
+    const saved = updateLocalUsers((users) => {
+      const user = users.find((u) => u.id === session.id);
+      if (!user) return users;
+      found = true;
+      if (updates.current_year !== undefined) user.current_year = updates.current_year;
+      if (updates.current_semester !== undefined) user.current_semester = updates.current_semester;
+      if (updates.program_id !== undefined) user.program_id = updates.program_id;
+      return users;
+    });
+    if (!found) {
       return NextResponse.json({ error: "User not found" }, { status: 404 });
     }
-    if (updates.current_year !== undefined) user.current_year = updates.current_year;
-    if (updates.current_semester !== undefined) user.current_semester = updates.current_semester;
-    if (updates.program_id !== undefined) user.program_id = updates.program_id;
-    writeLocalUsers(users);
+    if (!saved) {
+      return NextResponse.json(
+        { error: "Your profile change wasn't saved. Please try again." },
+        { status: 507 }
+      );
+    }
     invalidateSessionUserCache(undefined, session.id);
     return NextResponse.json({ message: "Profile updated" });
   } catch (error) {
