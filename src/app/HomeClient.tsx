@@ -62,7 +62,7 @@ export function HomeClient() {
 
         {/* Test quizzes are free practice runs for the student's own courses. */}
         <Link
-          href={authed ? "/dashboard/test-quizzes" : "/login"}
+          href={authed ? "/dashboard/test-quizzes" : "/past-questions"}
           className="list-card flex items-center gap-3 px-4 py-3.5 mt-4 no-underline hover:bg-[#fafafa] transition-colors"
         >
           <span className="tile-icon shrink-0">
@@ -73,7 +73,7 @@ export function HomeClient() {
               Free test quizzes from past questions for your courses
             </span>
             <span className="block text-xs text-[var(--ink-muted)] mt-0.5">
-              Sign in and take practice quizzes. Retake them as often as you like.
+              Browse courses. Sign in and take practice quizzes. Retake them as often as you like.
             </span>
           </span>
           <ArrowRight className="w-4 h-4 shrink-0 text-[var(--ink-faint)]" />
@@ -120,6 +120,7 @@ export function HomeClient() {
             <FawhodieLockup className="mt-[5.5px] h-0 items-start justify-self-end" />
             <div className="flex flex-col items-start gap-1.5 text-xs text-[var(--ink-muted)]">
               <Link href="/dashboard" className="hover:text-[var(--ink)] no-underline">Dashboard</Link>
+              <Link href="/past-questions" className="hover:text-[var(--ink)] no-underline">Past questions</Link>
               <Link href="/join" className="hover:text-[var(--ink)] no-underline">Join a quiz</Link>
               <Link href="/support" className="hover:text-[var(--ink)] no-underline">Help &amp; support</Link>
             </div>
