@@ -1,5 +1,12 @@
+import type { Metadata } from "next";
 import { getSessionUserFromCookieStore } from "@/lib/session";
 import { JoinForm } from "./JoinForm";
+
+export const metadata: Metadata = {
+  title: "Join a quiz",
+  description: "Enter the quiz code from your classmate to take the quiz. No account needed.",
+  alternates: { canonical: "/join" },
+};
 
 // Server page: resolve the session before the HTML is sent, so the first
 // paint already has the logged-in or guest layout. No client check, no jump.

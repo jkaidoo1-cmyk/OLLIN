@@ -2,17 +2,46 @@ import type { Metadata } from "next";
 import "./globals.css";
 import { ToastProvider, ConfirmProvider } from "@/components/ui/toast";
 import { PerfProbe } from "@/components/PerfProbe";
+import { SITE_DESCRIPTION, SITE_NAME, SITE_URL } from "@/lib/site";
 
 export const metadata: Metadata = {
-  title: "OLLIN",
-  description:
-    "Create, share, and take quizzes built from your course materials. Track performance across your courses — built for students, by students.",
-  keywords: ["quiz", "learning", "education", "study", "flashcards"],
-  authors: [{ name: "OLLIN" }],
+  // Base URL for canonical links and social previews. Change it with
+  // NEXT_PUBLIC_SITE_URL when the site moves to another domain.
+  metadataBase: new URL(SITE_URL),
+  title: {
+    default: `${SITE_NAME} — Turn your notes into a quiz`,
+    template: `%s | ${SITE_NAME}`,
+  },
+  description: SITE_DESCRIPTION,
+  applicationName: SITE_NAME,
+  keywords: [
+    "quiz",
+    "quiz maker",
+    "study",
+    "past questions",
+    "test quizzes",
+    "learning",
+    "education",
+    "students",
+  ],
+  authors: [{ name: SITE_NAME }],
+  alternates: { canonical: "/" },
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: { index: true, follow: true, "max-image-preview": "large" },
+  },
   openGraph: {
-    title: "OLLIN",
+    title: `${SITE_NAME} — Turn your notes into a quiz`,
     description: "Turn your study material into a quiz and share it in seconds.",
+    url: SITE_URL,
+    siteName: SITE_NAME,
     type: "website",
+  },
+  twitter: {
+    card: "summary",
+    title: `${SITE_NAME} — Turn your notes into a quiz`,
+    description: "Turn your study material into a quiz and share it in seconds.",
   },
   icons: { icon: "/favicon.ico", apple: "/icon-192.png" },
   manifest: "/manifest.json",
