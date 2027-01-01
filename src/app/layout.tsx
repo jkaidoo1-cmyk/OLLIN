@@ -62,6 +62,16 @@ export const viewport = {
   viewportFit: "cover",
 };
 
+// Tells Google the site name is "OLLIN". Without this, Google shows the
+// domain name (it.com) next to results on the subdomain.
+const websiteJsonLd = {
+  "@context": "https://schema.org",
+  "@type": "WebSite",
+  name: SITE_NAME,
+  alternateName: "OLLIN Past Questions",
+  url: SITE_URL,
+};
+
 export default function RootLayout({
   children,
 }: {
@@ -70,6 +80,12 @@ export default function RootLayout({
   return (
     <html lang="en" className="h-full">
       <body className="min-h-full flex flex-col antialiased relative">
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{
+            __html: JSON.stringify(websiteJsonLd).replace(/</g, "\\u003c"),
+          }}
+        />
         <PerfProbe />
         <ToastProvider>
           <ConfirmProvider>
