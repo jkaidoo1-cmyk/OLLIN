@@ -43,7 +43,15 @@ export const metadata: Metadata = {
     title: `${SITE_NAME} — Turn your notes into a quiz`,
     description: "Turn your study material into a quiz and share it in seconds.",
   },
-  icons: { icon: "/favicon.ico", apple: "/icon-192.png" },
+  icons: {
+    // Google shows a site icon in results only for square icons of 48px or more
+    // (multiple of 48: 48, 96, 144, 192). Offer the 192px PNG first.
+    icon: [
+      { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/favicon.ico", sizes: "any" },
+    ],
+    apple: "/icon-192.png",
+  },
   manifest: "/manifest.json",
 };
 
